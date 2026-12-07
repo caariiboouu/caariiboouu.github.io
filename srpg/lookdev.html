@@ -4,11 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <link rel="icon" href="data:," />
-  <title>SRPG Look-Dev Lab — From-Scratch Art Direction Tests</title>
+  <title>SRPG Sculpted Voxel Lab — 1:1 TRI-2D Volume & Art Direction</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
-      width: 100%; height: 100%; overflow: hidden; background: #223047;
+      width: 100%; height: 100%; overflow: hidden; background: #1c283d;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       color: #f0f4ff; touch-action: none; user-select: none; -webkit-user-select: none;
     }
@@ -21,9 +21,9 @@
     }
     .bar {
       display: flex; align-items: center; flex-wrap: wrap; gap: 5px;
-      background: rgba(14, 20, 34, 0.80); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      background: rgba(14, 20, 34, 0.82); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
       border: 1px solid rgba(140, 175, 225, 0.30); border-radius: 10px;
-      padding: 6px 10px; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.32);
+      padding: 6px 10px; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.34);
     }
     .bar-label {
       font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
@@ -32,6 +32,13 @@
     #fps {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 12px; font-weight: 600; color: #7dd3fc; margin-right: 4px;
+    }
+    .badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em;
+      padding: 3px 7px; border-radius: 5px;
+      background: rgba(45, 138, 128, 0.45); border: 1px solid rgba(103, 245, 232, 0.55);
+      color: #ccfbf1;
     }
     button, a.nav-btn {
       background: rgba(34, 48, 74, 0.88); color: #eef3ff; text-decoration: none;
@@ -44,48 +51,51 @@
     button.active { background: #3b6fb6; border-color: #93c5fd; color: #ffffff; }
 
     #caption {
-      position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 12;
-      background: rgba(14, 20, 34, 0.82); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
-      border: 1px solid rgba(140, 175, 225, 0.32); border-radius: 18px;
-      padding: 6px 16px; font-size: 12px; color: #dbeafe; white-space: nowrap;
-      pointer-events: none; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.32);
+      position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 12;
+      background: rgba(14, 20, 34, 0.86); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(140, 175, 225, 0.34); border-radius: 16px;
+      padding: 7px 16px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px; color: #dbeafe; white-space: nowrap; max-width: calc(100vw - 24px);
+      overflow: hidden; text-overflow: ellipsis;
+      pointer-events: none; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
     }
 
     #loading {
       position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
-      background: #141c2e; z-index: 20; font-size: 15px;
+      background: #141c2e; z-index: 20; font-size: 15px; padding: 20px; text-align: center;
     }
   </style>
-  <script type="module" crossorigin src="./assets/lookdev-9KQE8vaF.js"></script>
-  <link rel="modulepreload" crossorigin href="./assets/shaders-BJ8XlxAz.js">
+  <script type="module" crossorigin src="./assets/lookdev-CwRKJC-N.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/shaders-DgU7lWsy.js">
 </head>
 <body>
-  <div id="loading">Building miniature diorama & loading stylized characters…</div>
+  <div id="loading">Sculpting voxel sanctuary and character volumes for 1:1 TRI-2D grid…</div>
 
   <div id="hud" style="display:none;">
     <div class="bar">
       <span id="fps">60 FPS</span>
-      <span class="bar-label">Style</span>
-      <button data-style="compare" class="active">Compare All 3</button>
-      <button data-style="voxel">Chunky Voxel</button>
-      <button data-style="kaykit">Stylized 3D</button>
-      <button data-style="hd2d">HD-2D Pixel</button>
+      <span class="badge">TRI-2D 1:1</span>
+      <span class="bar-label" style="margin-left:4px;">Showcase</span>
+      <button data-mode="volumes" class="active">Pharaoh Volumes (36–76v)</button>
+      <button data-mode="squad">Sculpted Squad (54–80v)</button>
       <a class="nav-btn" href="./index.html">← Benchmark App</a>
     </div>
     <div class="bar">
       <span class="bar-label">Lighting</span>
-      <button data-preset="sunlit" class="active">Sunlit Diorama</button>
-      <button data-preset="grimdark">Grimdark Lantern</button>
-      <button data-preset="cel">Cel-Shaded Tactics</button>
-      <button data-preset="pastel">Soft Pastel</button>
-      <span class="bar-label" style="margin-left:6px;">Action</span>
-      <button id="btn-anim">Anim: Idle</button>
-      <button id="btn-screen">Screen: Smooth 3D</button>
-      <button id="btn-turn">Turn 90°</button>
+      <button data-preset="sunlit" class="active">Sunlit Temple</button>
+      <button data-preset="dusk">Desert Dusk</button>
+      <button data-preset="torch">Torchlit Sanctuary</button>
+      <button data-preset="moon">Moonlit Ruins</button>
+      <span class="bar-label" style="margin-left:6px;">Camera</span>
+      <button data-zoom="close">Close 1:1</button>
+      <button data-zoom="tactical" class="active">Tactical</button>
+      <button data-zoom="wide">Wide</button>
+      <button id="btn-turn">Turn 90° (N)</button>
+      <button id="btn-grid">Tri-Grid: OFF</button>
     </div>
   </div>
 
-  <div id="caption">Compare: Left = Chunky Voxel (24v)  |  Center = Stylized 3D (KayKit)  |  Right = HD-2D Pixel  |  Drag to orbit, scroll to zoom</div>
+  <div id="caption">Loading sculpted volume metrics…</div>
 
 </body>
 </html>
