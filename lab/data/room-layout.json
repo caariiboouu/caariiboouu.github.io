@@ -1,0 +1,316 @@
+{
+  "meta": {
+    "name": "Lab",
+    "capturedAt": "2026-12-14T15:36:57Z",
+    "device": "iPhone18,2",
+    "width": 3.447,
+    "depth": 3.4612,
+    "height": 2.445,
+    "areaSqM": 11.931,
+    "areaSqFt": 128.4,
+    "scanVertices": 133423,
+    "scanFaces": 250034,
+    "photoCoverage": 86
+  },
+  "floor": {
+    "polygonXZ": [
+      [
+        -1.7235,
+        1.7306
+      ],
+      [
+        -1.7235,
+        -1.7306
+      ],
+      [
+        1.7235,
+        -1.7306
+      ],
+      [
+        1.7235,
+        1.7306
+      ]
+    ]
+  },
+  "walls": [
+    {
+      "id": "6525C841-7717-4404-88E4-F04CF3DDE950",
+      "side": "north",
+      "label": "North Wall (Window)",
+      "position": [
+        -0.0,
+        1.2225,
+        -1.7306
+      ],
+      "normal": [
+        0.0,
+        0,
+        1.0
+      ],
+      "xAxis": [
+        1.0,
+        0,
+        0.0
+      ],
+      "width": 3.447,
+      "height": 2.445,
+      "openings": [
+        {
+          "id": "423F27E2-18FB-459F-9AF2-F6073D649AE5",
+          "type": "window",
+          "u": -0.5117,
+          "v": 0.5897,
+          "width": 1.9005,
+          "height": 1.2055
+        }
+      ]
+    },
+    {
+      "id": "956110D3-BD42-4FAB-9185-993A5CF37953",
+      "side": "east",
+      "label": "East Wall",
+      "position": [
+        1.7235,
+        1.2225,
+        -0.0
+      ],
+      "normal": [
+        -1.0,
+        0,
+        0.0
+      ],
+      "xAxis": [
+        0.0,
+        0,
+        1.0
+      ],
+      "width": 3.4612,
+      "height": 2.445,
+      "openings": []
+    },
+    {
+      "id": "BBCB5744-CC95-473C-9760-ECC7C626A04F",
+      "side": "west",
+      "label": "West Wall (Entry Door)",
+      "position": [
+        -1.7235,
+        1.2225,
+        0.0
+      ],
+      "normal": [
+        1.0,
+        0,
+        0.0
+      ],
+      "xAxis": [
+        0.0,
+        0,
+        -1.0
+      ],
+      "width": 3.4612,
+      "height": 2.445,
+      "openings": [
+        {
+          "id": "CE929159-C1D2-4190-929D-9979E6A03373",
+          "type": "door",
+          "u": -0.3206,
+          "v": -0.1707,
+          "width": 0.7649,
+          "height": 2.1036
+        }
+      ]
+    },
+    {
+      "id": "C6064C92-AA27-40EB-8144-C922C6A81F0A",
+      "side": "south",
+      "label": "South Wall",
+      "position": [
+        0.0,
+        1.2225,
+        1.7306
+      ],
+      "normal": [
+        -0.0,
+        0,
+        -1.0
+      ],
+      "xAxis": [
+        -1.0,
+        0,
+        0.0
+      ],
+      "width": 3.447,
+      "height": 2.445,
+      "openings": []
+    }
+  ],
+  "doors": [
+    {
+      "id": "CE929159-C1D2-4190-929D-9979E6A03373",
+      "type": "door",
+      "wallSide": "west",
+      "position": [
+        -1.7235,
+        1.0518,
+        0.3206
+      ],
+      "normal": [
+        1.0,
+        0,
+        0.0
+      ],
+      "width": 0.7649,
+      "height": 2.1036,
+      "sillHeight": -0.0,
+      "confidence": "high"
+    }
+  ],
+  "windows": [
+    {
+      "id": "423F27E2-18FB-459F-9AF2-F6073D649AE5",
+      "type": "window",
+      "wallSide": "north",
+      "position": [
+        -0.5117,
+        1.8122,
+        -1.7306
+      ],
+      "normal": [
+        -0.0,
+        0,
+        1.0
+      ],
+      "width": 1.9005,
+      "height": 1.2055,
+      "sillHeight": 1.2095,
+      "confidence": "medium"
+    }
+  ],
+  "objects": [
+    {
+      "id": "41FFF441-2E94-482F-9BE0-8B370C71FFBD",
+      "name": "L-Shaped Desk / Workbench",
+      "category": "table",
+      "attributes": {
+        "TableShapeType": "lShaped",
+        "TableType": "unidentified"
+      },
+      "confidence": "high",
+      "position": [
+        0.6626,
+        0.4174,
+        0.1636
+      ],
+      "dimensions": [
+        2.1219,
+        0.8348,
+        0.9317
+      ],
+      "yaw": 0.0
+    },
+    {
+      "id": "DF0BD15F-74F7-48D7-8144-65C89BC35F06",
+      "name": "Swivel Office Chair",
+      "category": "chair",
+      "attributes": {
+        "ChairArmType": "existing",
+        "ChairBackType": "existing",
+        "ChairLegType": "star",
+        "ChairType": "swivel"
+      },
+      "confidence": "medium",
+      "position": [
+        0.6626,
+        0.6418,
+        0.5183
+      ],
+      "dimensions": [
+        0.6162,
+        1.2835,
+        0.7415
+      ],
+      "yaw": -3.14159
+    },
+    {
+      "id": "794CF833-A274-4C84-B61D-DB12F0C21862",
+      "name": "NW Corner Cabinet / Rack",
+      "category": "storage",
+      "attributes": {
+        "StorageType": "cabinet"
+      },
+      "confidence": "low",
+      "position": [
+        -1.447,
+        0.5439,
+        -1.3757
+      ],
+      "dimensions": [
+        0.553,
+        1.0877,
+        0.6079
+      ],
+      "yaw": 0.0
+    },
+    {
+      "id": "A4689C5D-89D7-4B7C-B9E7-C0995C506177",
+      "name": "South Wall Storage Cabinet",
+      "category": "storage",
+      "attributes": {
+        "StorageType": "cabinet"
+      },
+      "confidence": "medium",
+      "position": [
+        -0.9363,
+        0.4796,
+        1.4128
+      ],
+      "dimensions": [
+        1.2256,
+        0.9591,
+        0.6356
+      ],
+      "yaw": 3.14159
+    },
+    {
+      "id": "B5D66496-3A63-4D48-A361-DD9BB4381FAF",
+      "name": "NE Corner Bench / Chair",
+      "category": "chair",
+      "attributes": {
+        "ChairArmType": "missing",
+        "ChairBackType": "existing",
+        "ChairLegType": "unidentified",
+        "ChairType": "unidentified"
+      },
+      "confidence": "low",
+      "position": [
+        1.3254,
+        0.4872,
+        -0.8388
+      ],
+      "dimensions": [
+        0.4805,
+        0.9744,
+        0.5942
+      ],
+      "yaw": -1.72414
+    },
+    {
+      "id": "3ED6F9DF-62A3-4571-8B85-C61BB72335F5",
+      "name": "SE Return Table",
+      "category": "table",
+      "attributes": {},
+      "confidence": "high",
+      "position": [
+        1.3994,
+        0.4174,
+        1.1829
+      ],
+      "dimensions": [
+        1.0953,
+        0.8348,
+        0.6483
+      ],
+      "yaw": -1.5708
+    }
+  ]
+}

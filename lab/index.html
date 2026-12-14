@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Lab — 3D Room Layout</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script type="module" crossorigin src="./assets/index-BgD3zkTo.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-PUc-oYEd.css">
+  </head>
+  <body>
+    <div id="viewport">
+      <canvas id="scene-canvas"></canvas>
+      <div id="label-layer" aria-hidden="true"></div>
+    </div>
+
+    <!-- Loading Overlay -->
+    <div id="loader">
+      <div class="loader-card">
+        <div class="loader-mark"></div>
+        <div class="loader-title">LAB · 3D ROOM LAYOUT</div>
+        <div class="loader-sub" id="loader-status">Loading LiDAR scan &amp; architectural data…</div>
+        <div class="loader-bar-track">
+          <div class="loader-bar-fill" id="loader-bar"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Top Left Header & View Mode Switcher -->
+    <header class="hud-top-left">
+      <div class="brand-card">
+        <div class="brand-row">
+          <span class="status-dot"></span>
+          <h1>LAB</h1>
+          <span class="badge">3D SCAN</span>
+        </div>
+        <div class="room-meta" id="room-meta">11' 3.7" × 11' 4.3" · 8' 0.3" H · 128.4 sq ft</div>
+      </div>
+
+      <div class="mode-switch" role="tablist" aria-label="View Mode">
+        <button class="mode-btn active" data-mode="hybrid" title="3D Scan + Architectural Overlay (1)">
+          Hybrid
+        </button>
+        <button class="mode-btn" data-mode="scan" title="Photorealistic Colored LiDAR Scan (2)">
+          3D Scan
+        </button>
+        <button class="mode-btn" data-mode="cad" title="Clean Parametric CAD Layout (3)">
+          CAD Plan
+        </button>
+      </div>
+    </header>
+
+    <!-- Top Right Utility Controls -->
+    <div class="hud-top-right">
+      <button class="icon-pill" id="btn-units" title="Toggle Imperial / Metric units">
+        <span class="mono" id="units-label">FT / IN</span>
+      </button>
+      <button class="icon-pill" id="btn-measure" title="Tape Measure Tool (M)">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z" />
+          <path d="m14.5 12.5 2-2" />
+          <path d="m11.5 9.5 2-2" />
+          <path d="m8.5 6.5 2-2" />
+          <path d="m17.5 15.5 2-2" />
+        </svg>
+        <span>Measure</span>
+      </button>
+      <button class="icon-pill active" id="btn-drawer" title="Toggle Inspector Panel">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="18" height="18" rx="2" />
+          <path d="M15 3v18" />
+        </svg>
+        <span>Inspector</span>
+      </button>
+    </div>
+
+    <!-- Measure Banner -->
+    <div id="measure-banner" class="measure-banner hidden">
+      <span class="pulse-dot"></span>
+      <span id="measure-hint">Click any point in the room to start measuring</span>
+      <button id="btn-measure-clear" class="mini-btn">Clear</button>
+      <button id="btn-measure-done" class="mini-btn primary">Done</button>
+    </div>
+
+    <!-- Right Inspector Drawer -->
+    <aside id="inspector" class="inspector">
+      <section class="panel-section">
+        <div class="section-title">Cutaway &amp; Layers</div>
+        <label class="toggle-row">
+          <span>Auto-Cutaway Walls</span>
+          <input type="checkbox" id="chk-cutaway" checked />
+          <span class="switch"></span>
+        </label>
+        <label class="toggle-row">
+          <span>Show Ceiling</span>
+          <input type="checkbox" id="chk-ceiling" />
+          <span class="switch"></span>
+        </label>
+        <label class="toggle-row">
+          <span>Dimensions &amp; Grid</span>
+          <input type="checkbox" id="chk-dimensions" checked />
+          <span class="switch"></span>
+        </label>
+        <label class="toggle-row">
+          <span>Furniture Volumes</span>
+          <input type="checkbox" id="chk-furniture" checked />
+          <span class="switch"></span>
+        </label>
+        <label class="toggle-row">
+          <span>Object Labels</span>
+          <input type="checkbox" id="chk-labels" checked />
+          <span class="switch"></span>
+        </label>
+      </section>
+
+      <section class="panel-section" id="scan-controls-section">
+        <div class="section-title">Scan Appearance</div>
+        <div class="slider-row">
+          <div class="slider-header">
+            <span>Scan Opacity</span>
+            <span class="mono" id="scan-opacity-val">92%</span>
+          </div>
+          <input type="range" id="rng-scan-opacity" min="0" max="100" value="92" />
+        </div>
+        <div class="chip-row" role="group" aria-label="Scan Shading">
+          <button class="chip active" data-shading="photo">Photo</button>
+          <button class="chip" data-shading="semantic">Semantic</button>
+          <button class="chip" data-shading="clay">Clay</button>
+        </div>
+      </section>
+
+      <section class="panel-section hidden" id="selection-section">
+        <div class="section-title-row">
+          <span class="section-title">Selected Item</span>
+          <button class="text-btn" id="btn-clear-selection">Clear</button>
+        </div>
+        <div class="selection-card" id="selection-card"></div>
+      </section>
+
+      <section class="panel-section hidden" id="measurements-section">
+        <div class="section-title-row">
+          <span class="section-title">Measurements</span>
+          <button class="text-btn" id="btn-clear-all-measures">Clear all</button>
+        </div>
+        <div id="measurements-list" class="item-list"></div>
+      </section>
+
+      <section class="panel-section grow">
+        <div class="section-title">Room Inventory</div>
+        <div id="inventory-list" class="item-list"></div>
+      </section>
+
+      <footer class="inspector-footer">
+        <span>Drag to orbit · Right-drag to pan · Scroll to zoom</span>
+      </footer>
+    </aside>
+
+    <!-- Bottom Camera Dock -->
+    <nav class="camera-dock" aria-label="Camera Presets">
+      <button class="dock-btn active" data-cam="dollhouse" title="Isometric Dollhouse View (R)">
+        Dollhouse
+      </button>
+      <button class="dock-btn" data-cam="top" title="Overhead Floor Plan">
+        Top Plan
+      </button>
+      <button class="dock-btn" data-cam="inside" title="Eye-Level Inside Room">
+        Inside
+      </button>
+      <button class="dock-btn" data-cam="window" title="North Window & Workbench">
+        Window
+      </button>
+      <button class="dock-btn" data-cam="desk" title="East Desk & Chair">
+        Desk
+      </button>
+      <button class="dock-btn" data-cam="door" title="West Entry Door">
+        Door
+      </button>
+    </nav>
+
+  </body>
+</html>
