@@ -439,7 +439,7 @@
   /* ---------- Vehicle & Dashboard State ---------- */
   const veh = {
     gear: 'D', speed: 54, rpm: 1750, trans: 181, oilPsi: 44, coolant: 195, batt: 14.3,
-    drvTemp: 68, pasTemp: 70, fan: 4, ac: true, auto: true, sync: false,
+    drvTemp: 68, pasTemp: 70, fan: 4, lastFan: 4, ac: true, auto: true, sync: false,
     defF: false, defR: false, recirc: false, ventMode: 0,
     drvHeat: 0, drvVent: 2, pasHeat: 1, pasVent: 0, wheelHeat: false,
     extTemp: 72, tpms: [39, 39, 38, 39], pitch: 1, roll: 0, steer: 0,
@@ -1142,10 +1142,18 @@
     wireBtn(172, 1140, 46, 46, '+', pal.mid, 20, () => { veh.drvTemp = Math.min(85, veh.drvTemp + 1); });
 
     const vmodes = ['Face', 'Bi-Lvl', 'Floor', 'Flr+Def'];
-    txt(`BLOWER FAN ${veh.fan}/7  •  AIR: ${vmodes[veh.ventMode]}`, 400, 1114, 11, pal.mid, '600', 'center');
-    wireBtn(260, 1140, 50, 46, '-', pal.mid, 20, () => { veh.fan = Math.max(0, veh.fan - 1); veh.auto = false; });
-    for (let f = 0; f < 7; f++) card(322 + f * 22, 1146, 16, 34, 3, null, f < veh.fan ? pal.hi : pal.dim, 1.2);
-    wireBtn(488, 1140, 50, 46, '+', pal.mid, 20, () => { veh.fan = Math.min(7, veh.fan + 1); veh.auto = false; });
+    txt(veh.fan === 0 ? 'AIR SYSTEM OFF  •  TAP PWR OR +' : `BLOWER ${veh.fan}/7  •  AIR: ${vmodes[veh.ventMode]}`, 400, 1114, 11, pal.mid, '600', 'center');
+    wireBtn(236, 1140, 44, 46, veh.fan === 0 ? 'ON' : 'OFF', veh.fan === 0 ? pal.hi : pal.mid, 12, () => {
+      if (veh.fan > 0) { veh.lastFan = veh.fan; veh.fan = 0; veh.auto = false; }
+      else { veh.fan = Math.max(1, veh.lastFan || 4); }
+    });
+    wireBtn(286, 1140, 40, 46, '-', pal.mid, 20, () => { veh.fan = Math.max(0, veh.fan - 1); if (veh.fan > 0) veh.lastFan = veh.fan; veh.auto = false; });
+    for (let f = 0; f < 7; f++) {
+      const fx = 334 + f * 24;
+      card(fx, 1146, 18, 34, 3, null, f < veh.fan ? pal.hi : pal.dim, 1.2);
+      addHit(fx - 2, 1140, 22, 46, () => { veh.fan = f + 1; veh.lastFan = f + 1; veh.auto = false; });
+    }
+    wireBtn(506, 1140, 40, 46, '+', pal.mid, 20, () => { veh.fan = Math.min(7, veh.fan + 1); veh.lastFan = veh.fan; veh.auto = false; });
 
     txt('PASSENGER CLIMATE', 582, 1114, 11, pal.mid, '600');
     wireBtn(582, 1140, 46, 46, '-', pal.mid, 20, () => { veh.pasTemp = Math.max(60, veh.pasTemp - 1); });
@@ -1558,7 +1566,7 @@
     const pad = 10, fullW = W - 20;
     let curY = 56;
     const availBot = H - pad;
-    const climH = ds.modClimate ? 152 : 0;
+    const climH = ds.modClimate ? 162 : 0;
     const workH = availBot - curY - (ds.modClimate ? climH + pad : 0);
 
     const drawNavCard = (x, y, w, h) => {
@@ -1811,56 +1819,187 @@
     };
 
     const drawSeatBtn = (x, y, w, h, lbl, lvl, col, fn) => {
-      card(x, y, w, h, 9, lvl > 0 ? (col === COL.CYAN ? '#0C2D3B' : '#3B1518') : COL.CARD_HI, lvl > 0 ? col : COL.BORDER);
-      txt(lbl, x + w / 2, y + 7, 12, COL.TEXT, '700', 'center');
+      card(x, y, w, h, 9, lvl > 0 ? (col === COL.CYAN ? '#0C2A3D' : '#3D161A') : COL.CARD_HI, lvl > 0 ? col : COL.BORDER);
+      txt(lbl, x + w / 2, y + 14, 12, lvl > 0 ? '#FFFFFF' : COL.TEXT, '700', 'center');
+      const px0 = x + (w - 40) / 2;
       for (let i = 0; i < 3; i++) {
-        card(x + w / 2 - 22 + i * 16, y + h - 12, 12, 4, 2, i < lvl ? col : '#263448', null);
+        card(px0 + i * 15, y + h - 16, 10, 6, 3, i < lvl ? col : '#263142', null);
       }
       addHit(x, y, w, h, fn);
     };
 
-    const drawClimateCard = (x, y, w, h) => {
-      card(x, y, w, h, 14, COL.CARD, COL.BORDER);
-      ctx.fillStyle = COL.CRIMSON; ctx.fillRect(x + 14, y, w - 28, 2);
-      const cyc3 = v => (v === 0 ? 3 : v - 1);
+    const drawPowerIcon = (cx, cy, col) => {
+      ctx.save();
+      ctx.strokeStyle = col; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(cx, cy + 1, 8.5, -Math.PI * 0.25, Math.PI * 1.25);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 9.5); ctx.lineTo(cx, cy - 1);
+      ctx.stroke();
+      ctx.restore();
+    };
 
-      /* Driver Climate */
-      txt('Driver Climate', x + 14, y + 10, 12, COL.CYAN, '600');
-      btn(x + 14, y + 32, 44, 42, '-', false, COL.BLUE, 22, () => { veh.drvTemp = Math.max(60, veh.drvTemp - 1); if (veh.sync) veh.pasTemp = veh.drvTemp; });
-      txt(`${veh.drvTemp}°`, x + 114, y + 36, 34, COL.TEXT, '700', 'center', true);
-      btn(x + 168, y + 32, 44, 42, '+', false, COL.CRIMSON, 22, () => { veh.drvTemp = Math.min(85, veh.drvTemp + 1); if (veh.sync) veh.pasTemp = veh.drvTemp; });
-      drawSeatBtn(x + 14, y + 84, 62, 54, 'Heat', veh.drvHeat, COL.RED, () => { veh.drvHeat = cyc3(veh.drvHeat); if (veh.drvHeat) veh.drvVent = 0; });
-      drawSeatBtn(x + 82, y + 84, 62, 54, 'Vent', veh.drvVent, COL.CYAN, () => { veh.drvVent = cyc3(veh.drvVent); if (veh.drvVent) veh.drvHeat = 0; });
-      btn(x + 150, y + 84, 62, 54, 'Wheel', veh.wheelHeat, COL.AMBER, 12, () => { veh.wheelHeat = !veh.wheelHeat; });
-
-      /* Center Blower Fan + Off + Airflow + Mode Toggles */
-      const cx = x + 228, cw = w - 456;
-      const vmodes = ['Face', 'Bi-Lvl', 'Floor', 'Flr+Def'];
-      txt(veh.fan === 0 ? 'Blower: OFF' : 'Blower Fan', cx, y + 10, 12, veh.fan === 0 ? COL.RED : COL.MUTED, '600');
-      btn(cx + cw - 164, y + 6, 48, 22, 'Off', veh.fan === 0, COL.RED, 11, () => { veh.fan = 0; veh.auto = false; });
-      btn(cx + cw - 110, y + 6, 110, 22, `Air: ${vmodes[veh.ventMode]}`, false, COL.CYAN, 11, () => { veh.ventMode = (veh.ventMode + 1) % 4; veh.auto = false; });
-      btn(cx, y + 32, 40, 42, '-', false, COL.CYAN, 22, () => { veh.fan = Math.max(0, veh.fan - 1); veh.auto = false; });
-      for (let f = 0; f < 7; f++) {
-        const bh = 12 + f * 4;
-        card(cx + 48 + f * 33, y + 72 - bh, 27, bh, 4, f < veh.fan ? COL.CYAN : '#1E293B', null);
+    const drawAirflowGlyph = (x, y, mode, col) => {
+      const ox = x + 3, oy = y + 8;
+      ctx.save();
+      ctx.fillStyle = col; ctx.strokeStyle = col; ctx.lineWidth = 1.9; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(ox, oy, 2.1, 0, Math.PI * 2); ctx.fill();
+      const arrow = (x1, y1, x2, y2) => {
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+        const ang = Math.atan2(y2 - y1, x2 - x1);
+        ctx.beginPath();
+        ctx.moveTo(x2, y2);
+        ctx.lineTo(x2 - Math.cos(ang - 0.65) * 4.5, y2 - Math.sin(ang - 0.65) * 4.5);
+        ctx.lineTo(x2 - Math.cos(ang + 0.65) * 4.5, y2 - Math.sin(ang + 0.65) * 4.5);
+        ctx.closePath(); ctx.fill();
+      };
+      if (mode === 0) {
+        arrow(ox + 3, oy, ox + 15, oy);
+      } else if (mode === 1) {
+        arrow(ox + 3, oy - 3, ox + 15, oy - 3);
+        arrow(ox + 3, oy + 1, ox + 14, oy + 6);
+      } else if (mode === 2) {
+        arrow(ox + 3, oy - 2, ox + 14, oy + 6);
+      } else {
+        arrow(ox + 3, oy - 1, ox + 14, oy - 6);
+        arrow(ox + 3, oy + 1, ox + 14, oy + 6);
       }
-      btn(cx + cw - 40, y + 32, 40, 42, '+', false, COL.CYAN, 22, () => { veh.fan = Math.min(7, veh.fan + 1); veh.auto = false; });
-      const mw = Math.floor((cw - 12) / 3);
-      btn(cx, y + 84, mw, 26, 'Auto', veh.auto, COL.GREEN, 12, () => { veh.auto = !veh.auto; });
-      btn(cx + mw + 6, y + 84, mw, 26, 'A/C', veh.ac, COL.CYAN, 12, () => { veh.ac = !veh.ac; });
-      btn(cx + (mw + 6) * 2, y + 84, mw, 26, 'Sync', veh.sync, COL.BLUE, 12, () => { veh.sync = !veh.sync; if (veh.sync) veh.pasTemp = veh.drvTemp; });
-      btn(cx, y + 114, mw, 26, 'Fr Def', veh.defF, COL.AMBER, 12, () => { veh.defF = !veh.defF; });
-      btn(cx + mw + 6, y + 114, mw, 26, 'Rr Def', veh.defR, COL.AMBER, 12, () => { veh.defR = !veh.defR; });
-      btn(cx + (mw + 6) * 2, y + 114, mw, 26, 'Recirc', veh.recirc, COL.BLUE, 12, () => { veh.recirc = !veh.recirc; });
+      ctx.restore();
+    };
 
-      /* Passenger Climate */
-      const px = x + w - 212;
-      txt('Passenger Climate', px, y + 10, 12, COL.AMBER, '600');
-      btn(px, y + 32, 44, 42, '-', false, COL.BLUE, 22, () => { veh.pasTemp = Math.max(60, veh.pasTemp - 1); veh.sync = false; });
-      txt(`${veh.pasTemp}°`, px + 100, y + 36, 34, COL.TEXT, '700', 'center', true);
-      btn(px + 154, y + 32, 44, 42, '+', false, COL.CRIMSON, 22, () => { veh.pasTemp = Math.min(85, veh.pasTemp + 1); veh.sync = false; });
-      drawSeatBtn(px, y + 84, 96, 54, 'Seat Heat', veh.pasHeat, COL.RED, () => { veh.pasHeat = cyc3(veh.pasHeat); if (veh.pasHeat) veh.pasVent = 0; });
-      drawSeatBtn(px + 102, y + 84, 96, 54, 'Seat Vent', veh.pasVent, COL.CYAN, () => { veh.pasVent = cyc3(veh.pasVent); if (veh.pasVent) veh.pasHeat = 0; });
+    const drawClimateCard = (x, y, w, h) => {
+      const hvacOn = veh.fan > 0;
+      card(x, y, w, h, 14, '#0E141F', COL.BORDER_HI);
+      ctx.fillStyle = !hvacOn ? '#5B2129' : (veh.auto ? COL.GREEN : COL.CYAN);
+      ctx.fillRect(x + 14, y, w - 28, 2);
+
+      const divL = x + 208, divR = x + w - 208;
+      ctx.fillStyle = '#1E293B';
+      ctx.fillRect(divL, y + 12, 1, h - 24);
+      ctx.fillRect(divR, y + 12, 1, h - 24);
+
+      const cyc3 = v => (v === 0 ? 3 : v - 1);
+      const ty = y + 10;
+      const tempCol = hvacOn ? COL.TEXT : '#64748B';
+
+      /* Left Zone: Driver Temperature + Seat Comfort */
+      const lx = x + 12;
+      txt('DRIVER', lx + 2, ty, 11, COL.CYAN, '700');
+      if (veh.sync) txt('SYNC', lx + 186, ty, 10, COL.BLUE, '700', 'right', true);
+      btn(lx, ty + 18, 44, 44, '-', false, COL.BLUE, 22, () => { veh.drvTemp = Math.max(60, veh.drvTemp - 1); if (veh.sync) veh.pasTemp = veh.drvTemp; });
+      txt(`${veh.drvTemp}°`, lx + 93, ty + 21, 34, tempCol, '700', 'center', true);
+      btn(lx + 142, ty + 18, 44, 44, '+', false, COL.CRIMSON, 22, () => { veh.drvTemp = Math.min(85, veh.drvTemp + 1); if (veh.sync) veh.pasTemp = veh.drvTemp; });
+      drawSeatBtn(lx, ty + 72, 58, 68, 'Heat', veh.drvHeat, COL.CRIMSON, () => { veh.drvHeat = cyc3(veh.drvHeat); if (veh.drvHeat) veh.drvVent = 0; });
+      drawSeatBtn(lx + 64, ty + 72, 58, 68, 'Vent', veh.drvVent, COL.CYAN, () => { veh.drvVent = cyc3(veh.drvVent); if (veh.drvVent) veh.drvHeat = 0; });
+
+      /* Heated Steering Wheel */
+      const wx = lx + 128, wy = ty + 72;
+      card(wx, wy, 58, 68, 9, veh.wheelHeat ? '#3D161A' : COL.CARD_HI, veh.wheelHeat ? COL.CRIMSON : COL.BORDER);
+      ctx.beginPath(); ctx.arc(wx + 29, wy + 24, 9, 0, Math.PI * 2);
+      ctx.strokeStyle = veh.wheelHeat ? COL.CRIMSON : COL.TEXT; ctx.lineWidth = 2.2; ctx.stroke();
+      ctx.beginPath(); ctx.arc(wx + 29, wy + 24, 2.2, 0, Math.PI * 2);
+      ctx.fillStyle = veh.wheelHeat ? COL.CRIMSON : COL.TEXT; ctx.fill();
+      txt('Wheel', wx + 29, wy + 40, 11, veh.wheelHeat ? '#FFFFFF' : COL.MUTED, '700', 'center');
+      card(wx + 17, wy + 56, 24, 5, 2, veh.wheelHeat ? COL.CRIMSON : '#263142', null);
+      addHit(wx, wy, 58, 68, () => { veh.wheelHeat = !veh.wheelHeat; });
+
+      /* Right Zone: Passenger Temperature + Seat Comfort */
+      const px = x + w - 198;
+      txt('PASSENGER', px + 2, ty, 11, COL.AMBER, '700');
+      if (veh.sync) txt('LINKED', px + 186, ty, 10, COL.MUTED, '700', 'right', true);
+      btn(px, ty + 18, 44, 44, '-', false, COL.BLUE, 22, () => { veh.pasTemp = Math.max(60, veh.pasTemp - 1); veh.sync = false; });
+      txt(`${veh.pasTemp}°`, px + 93, ty + 21, 34, tempCol, '700', 'center', true);
+      btn(px + 142, ty + 18, 44, 44, '+', false, COL.CRIMSON, 22, () => { veh.pasTemp = Math.min(85, veh.pasTemp + 1); veh.sync = false; });
+      drawSeatBtn(px, ty + 72, 90, 68, 'Seat Heat', veh.pasHeat, COL.CRIMSON, () => { veh.pasHeat = cyc3(veh.pasHeat); if (veh.pasHeat) veh.pasVent = 0; });
+      drawSeatBtn(px + 96, ty + 72, 90, 68, 'Seat Vent', veh.pasVent, COL.CYAN, () => { veh.pasVent = cyc3(veh.pasVent); if (veh.pasVent) veh.pasHeat = 0; });
+
+      /* Center Zone: Clean Air System Command */
+      const cx = divL + 10, cw = divR - divL - 20;
+      const vnames = ['Face', 'Bi-Lvl', 'Floor', 'Flr+Def'];
+      txt('AIR SYSTEM', cx + 2, ty, 11, hvacOn ? COL.MUTED : COL.RED, '700');
+      if (!hvacOn) {
+        txt('OFF  •  TAP POWER OR FAN', cx + cw - 2, ty, 11, COL.RED, '700', 'right', true);
+      } else if (veh.auto) {
+        txt(`AUTO  •  SPEED ${veh.fan}/7`, cx + cw - 2, ty, 11, COL.GREEN, '700', 'right', true);
+      } else {
+        txt(`SPEED ${veh.fan}/7  •  ${vnames[veh.ventMode]}`, cx + cw - 2, ty, 11, COL.CYAN, '700', 'right', true);
+      }
+
+      /* Row 1: Inline Power + [-] + Direct-Tap 7-Speed Blower Track + [+] */
+      const by = ty + 18, bh = 44;
+      card(cx, by, 48, bh, 9, hvacOn ? '#0B2419' : '#3D161A', hvacOn ? COL.GREEN : COL.RED);
+      drawPowerIcon(cx + 24, by + 22, hvacOn ? COL.GREEN : '#FCA5A5');
+      addHit(cx, by, 48, bh, () => {
+        if (veh.fan > 0) { veh.lastFan = veh.fan; veh.fan = 0; veh.auto = false; }
+        else { veh.fan = Math.max(1, veh.lastFan || 4); }
+      });
+
+      btn(cx + 54, by, 38, bh, '-', false, COL.CYAN, 22, () => {
+        veh.fan = Math.max(0, veh.fan - 1);
+        if (veh.fan > 0) veh.lastFan = veh.fan;
+        veh.auto = false;
+      });
+
+      const tx0 = cx + 98, tw0 = cw - 142;
+      card(tx0, by, tw0, bh, 9, COL.CARD_DARK, hvacOn ? '#263548' : '#1E293B');
+      const barGap = 4, barW = Math.floor((tw0 - 10 - 6 * barGap) / 7);
+      const bx0 = tx0 + Math.floor((tw0 - (7 * barW + 6 * barGap)) / 2);
+      const fanCol = veh.auto ? COL.GREEN : COL.CYAN;
+      for (let i = 0; i < 7; i++) {
+        const segH = 10 + i * 4;
+        const sx = bx0 + i * (barW + barGap);
+        const lit = i < veh.fan;
+        card(sx, by + bh - 5 - segH, barW, segH, 3, lit ? fanCol : '#1E293B', null);
+        addHit(sx - 2, by, barW + barGap, bh, () => {
+          veh.fan = i + 1; veh.lastFan = i + 1; veh.auto = false;
+        });
+      }
+
+      btn(cx + cw - 38, by, 38, bh, '+', false, COL.CYAN, 22, () => {
+        veh.fan = Math.min(7, veh.fan + 1);
+        veh.lastFan = veh.fan;
+        veh.auto = false;
+      });
+
+      /* Row 2: Direct 4-Way Visual Airflow Zone Selector */
+      const ay = ty + 70, ah = 34, aw = Math.floor((cw - 12) / 4);
+      for (let m = 0; m < 4; m++) {
+        const ax = cx + m * (aw + 4);
+        const sel = hvacOn && veh.ventMode === m;
+        card(ax, ay, aw, ah, 8, sel ? '#0C2A3D' : COL.CARD_DARK, sel ? COL.CYAN : COL.BORDER);
+        drawAirflowGlyph(ax + 6, ay + 9, m, sel ? COL.CYAN : (hvacOn ? '#94A3B8' : '#475569'));
+        txt(vnames[m], ax + 27, ay + 11, 11, sel ? '#FFFFFF' : (hvacOn ? COL.TEXT : '#64748B'), '700');
+        addHit(ax, ay, aw, ah, () => {
+          veh.ventMode = m;
+          if (veh.fan === 0) veh.fan = Math.max(1, veh.lastFan || 4);
+          veh.auto = false;
+        });
+      }
+
+      /* Row 3: Unified Single-Row Mode Toggles */
+      const my = ty + 110, mh = 30, mw = Math.floor((cw - 20) / 6);
+      const remPx = cw - (mw * 6 + 20);
+      const mods = [
+        ['Auto', hvacOn && veh.auto, COL.GREEN, () => {
+          if (!hvacOn) { veh.fan = Math.max(1, veh.lastFan || 4); veh.auto = true; }
+          else { veh.auto = !veh.auto; }
+        }],
+        ['A/C', hvacOn && veh.ac, COL.CYAN, () => { veh.ac = !veh.ac; }],
+        ['Sync', veh.sync, COL.BLUE, () => { veh.sync = !veh.sync; if (veh.sync) veh.pasTemp = veh.drvTemp; }],
+        ['Recirc', hvacOn && veh.recirc, COL.BLUE, () => { veh.recirc = !veh.recirc; }],
+        ['Fr Def', veh.defF, COL.AMBER, () => {
+          veh.defF = !veh.defF;
+          if (veh.defF && veh.fan === 0) veh.fan = Math.max(4, veh.lastFan || 5);
+        }],
+        ['Rr Def', veh.defR, COL.AMBER, () => { veh.defR = !veh.defR; }],
+      ];
+      let curMx = cx;
+      mods.forEach(([lbl, on, col, fn], i) => {
+        const bw = mw + (i < remPx ? 1 : 0);
+        btn(curMx, my, bw, mh, lbl, on, col, 11, fn);
+        curMx += bw + 4;
+      });
     };
 
     if (ds.modCamera && ds.camExpanded) {
