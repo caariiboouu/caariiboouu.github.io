@@ -520,10 +520,12 @@
   const ds = {
     profile: 'MASTER', dispMode: 'NORMAL', stealthColor: 0, backlight: 100,
     editModal: false, editTab: 0, obdModal: false, graphsModal: false, searchModal: false,
+    modalKind: 0, modalLastBlinker: 0, modalT: 0, modalLastMs: 0,
     searchQuery: '', searchResults: [],
     modCamera: true, modNav: true, modTelem: true, modMedia: true, modClimate: true,
     dvrEnabled: true, blindspotAutopop: true, autocamDismissed: false, autocamHitch: false,
-    camExpanded: false, navExpanded: false, camAngle: 0,
+    camExpanded: false, navExpanded: false, telemExpanded: false, mediaExpanded: false, climateExpanded: false,
+    mediaVizMode: 0, camAngle: 0,
     navTopo: true, navZoom: 2, mediaPlaying: true, mediaMuted: false, mediaIdx: 0, mediaVol: 22,
     towTrailerIdx: 0, towBrakeMode: 1, towLightUntil: 0, offrdLocker: false, offrdMaxPitch: 0, offrdMaxRoll: 0,
     audioTarget: 0, audioCalibrating: false, audioCalStart: 0, audioRoadEq: true,
@@ -553,8 +555,12 @@
     statusLog.textContent = msg;
   }
 
+  function clearExpanded() {
+    ds.camExpanded = ds.navExpanded = ds.telemExpanded = ds.mediaExpanded = ds.climateExpanded = false;
+  }
+
   function setProfile(p) {
-    ds.profile = p; ds.camExpanded = false; ds.navExpanded = false;
+    ds.profile = p; clearExpanded();
     ds.editModal = false; ds.obdModal = false; ds.searchModal = false;
     if (p === 'MASTER') {
       ds.modCamera = ds.modNav = ds.modTelem = ds.modMedia = ds.modClimate = true;
@@ -1241,37 +1247,35 @@
     txt('Tap anywhere on screen to send native HID touch back to phone', 400, 1086, 13, COL.MUTED, '500', 'center');
   }
 
-  /* ---------- Modals: Auto-Cam, Search, Edit (Layout + SWC/Wi-Fi), OBD-II ---------- */
-  function drawAutoCamModal(tSec) {
-    const isRev = veh.gear === 'R';
-    const isL = !isRev && veh.blinker === 1;
+  /* ---------- Modals: Auto-Cam, Search, Edit, OBD-II, 5m Graphs (All 1.0s Eased Top Pop-In!) ---------- */
+  function drawAutoCamModal(tSec, yOff, isRev, blinkSide) {
+    const isL = !isRev && blinkSide === 1;
     const accent = isRev ? COL.RED : COL.AMBER;
-    ctx.fillStyle = '#06090F'; ctx.fillRect(0, 48, W, H - 48);
-    card(16, 152, 768, 516, 16, '#0B1018', accent, 1.8);
+    const my = 152 + yOff;
+    card(16, my, 768, 516, 16, '#0B1018', accent, 1.8);
 
     if (isRev) {
-      ctx.beginPath(); ctx.arc(40, 180, 7, 0, Math.PI * 2); ctx.fillStyle = COL.RED; ctx.fill();
-      txt(ds.autocamHitch ? 'REVERSE  •  HITCH ZOOM 16:9' : 'REVERSE BACKUP CAMERA  •  16:9', 56, 169, 19, COL.TEXT, '700');
-      btn(546, 162, 114, 34, ds.autocamHitch ? 'Wide Rear' : 'Hitch Zoom', ds.autocamHitch, COL.AMBER, 13, () => { ds.autocamHitch = !ds.autocamHitch; });
-      btn(668, 162, 100, 34, 'Save Clip', false, COL.RED, 13, () => showToast('REVERSE DVR CLIP LOCKED (60S)'));
-      drawCamFeed(24, 206, 752, 423, ds.autocamHitch ? 'HITCH' : 'REAR', tSec);
+      ctx.beginPath(); ctx.arc(40, my + 28, 7, 0, Math.PI * 2); ctx.fillStyle = COL.RED; ctx.fill();
+      txt(ds.autocamHitch ? 'REVERSE  •  HITCH ZOOM 16:9' : 'REVERSE BACKUP CAMERA  •  16:9', 56, my + 17, 19, COL.TEXT, '700');
+      btn(546, my + 10, 114, 34, ds.autocamHitch ? 'Wide Rear' : 'Hitch Zoom', ds.autocamHitch, COL.AMBER, 13, () => { ds.autocamHitch = !ds.autocamHitch; });
+      btn(668, my + 10, 100, 34, 'Save Clip', false, COL.RED, 13, () => showToast('REVERSE DVR CLIP LOCKED (60S)'));
+      drawCamFeed(24, my + 54, 752, 423, ds.autocamHitch ? 'HITCH' : 'REAR', tSec);
     } else {
       const pulse = (Math.floor(tSec * 3) & 1) === 0;
-      ctx.beginPath(); ctx.arc(40, 180, 7, 0, Math.PI * 2); ctx.fillStyle = pulse ? COL.AMBER : '#55360A'; ctx.fill();
-      txt(isL ? 'LEFT BLIND-SPOT CAMERA  •  TURN SIGNAL' : 'RIGHT BLIND-SPOT CAMERA  •  TURN SIGNAL', 56, 169, 19, COL.AMBER, '700');
-      btn(668, 162, 100, 34, 'Dismiss', false, COL.BORDER_HI, 13, () => { ds.autocamDismissed = true; });
-      drawCamFeed(24, 206, 752, 423, isL ? 'BLIND_L' : 'BLIND_R', tSec);
+      ctx.beginPath(); ctx.arc(40, my + 28, 7, 0, Math.PI * 2); ctx.fillStyle = pulse ? COL.AMBER : '#55360A'; ctx.fill();
+      txt(isL ? 'LEFT BLIND-SPOT CAMERA  •  TURN SIGNAL' : 'RIGHT BLIND-SPOT CAMERA  •  TURN SIGNAL', 56, my + 17, 19, COL.AMBER, '700');
+      btn(668, my + 10, 100, 34, 'Dismiss', false, COL.BORDER_HI, 13, () => { ds.autocamDismissed = true; });
+      drawCamFeed(24, my + 54, 752, 423, isL ? 'BLIND_L' : 'BLIND_R', tSec);
     }
 
-    ctx.fillStyle = 'rgba(7,10,15,0.82)'; ctx.fillRect(24, 597, 752, 32);
-    txt(isRev ? 'AUTO REVERSE ACTIVE  •  STEERING GUIDELINES LIVE' : 'AUTO BLIND-SPOT MODAL  •  CLOSES WHEN SIGNAL CANCELS', 38, 606, 12, accent, '700');
-    txt(`GEAR ${veh.gear}  •  ${veh.speed} MPH  •  STEER ${veh.steer >= 0 ? '+' : ''}${veh.steer}°`, 762, 606, 12, COL.CYAN, '700', 'right', true);
-    txt(isRev ? 'Shift out of Reverse (R) to return automatically to Master Dashboard' : 'Cancel turn signal stalk to close automatically', 400, 642, 12, COL.MUTED, '500', 'center');
+    ctx.fillStyle = 'rgba(7,10,15,0.82)'; ctx.fillRect(24, my + 445, 752, 32);
+    txt(isRev ? 'AUTO REVERSE ACTIVE  •  STEERING GUIDELINES LIVE' : 'AUTO BLIND-SPOT MODAL  •  CLOSES WHEN SIGNAL CANCELS', 38, my + 454, 12, accent, '700');
+    txt(`GEAR ${veh.gear}  •  ${veh.speed} MPH  •  STEER ${veh.steer >= 0 ? '+' : ''}${veh.steer}°`, 762, my + 454, 12, COL.CYAN, '700', 'right', true);
+    txt(isRev ? 'Shift out of Reverse (R) to return automatically to Master Dashboard' : 'Cancel turn signal stalk to close automatically', 400, my + 490, 12, COL.MUTED, '500', 'center');
   }
 
-  function drawSearchModal() {
-    ctx.fillStyle = '#070B12'; ctx.fillRect(0, 48, W, H - 48);
-    const mx = 30, my = 86, mw = 740, mh = 930;
+  function drawSearchModal(yOff) {
+    const mx = 30, my = 86 + yOff, mw = 740, mh = 930;
     card(mx, my, mw, mh, 18, '#0F1622', COL.CYAN, 1.5);
     txt('Offline Navigation Search', mx + 24, my + 18, 22, COL.TEXT, '700');
     txt(`Instant local search across Oklahoma City .rmap (${nav.shardKb} KB, ${nav.edgeCount.toLocaleString()} roads) • Zero cellular`, mx + 24, my + 48, 12, COL.MUTED, '500');
@@ -1325,9 +1329,8 @@
     });
   }
 
-  function drawEditModal() {
-    ctx.fillStyle = '#060A10'; ctx.fillRect(0, 48, W, H - 48);
-    const mx = 52, my = 96, mw = 696, mh = 910;
+  function drawEditModal(yOff) {
+    const mx = 52, my = 96 + yOff, mw = 696, mh = 910;
     card(mx, my, mw, mh, 18, '#101723', COL.CYAN, 1.5);
     txt('RamOS Settings & Audio', mx + 26, my + 20, 22, COL.TEXT, '700');
     btn(mx + mw - 278, my + 16, 118, 34, 'Layout', ds.editTab === 0, COL.CYAN, 13, () => { ds.editTab = 0; });
@@ -1432,9 +1435,8 @@
     btn(mx + (mw - 220) / 2, my + mh - 68, 220, 48, 'Done', true, COL.BLUE, 18, () => { ds.editModal = false; });
   }
 
-  function drawObdModal(tSec) {
-    ctx.fillStyle = '#060A10'; ctx.fillRect(0, 48, W, H - 48);
-    const mx = 42, my = 86, mw = 716, mh = 1090;
+  function drawObdModal(tSec, yOff) {
+    const mx = 42, my = 86 + yOff, mw = 716, mh = 1090;
     card(mx, my, mw, mh, 18, '#0F1622', COL.CYAN, 1.5);
     txt('OBD-II Diagnostics', mx + 26, my + 22, 24, COL.TEXT, '700');
     card(mx + 26, my + 56, 300, 26, 7, '#0C2336', COL.CYAN);
@@ -1499,9 +1501,8 @@
         mx + mw / 2, my + mh - 50, 12, COL.MUTED, '500', 'center');
   }
 
-  function drawGraphsModal() {
-    ctx.fillStyle = '#060A10'; ctx.fillRect(0, 48, W, H - 48);
-    const mx = 28, my = 72, mw = 744, mh = 1152;
+  function drawGraphsModal(yOff) {
+    const mx = 28, my = 72 + yOff, mw = 744, mh = 1152;
     card(mx, my, mw, mh, 18, '#0F1622', COL.CYAN, 1.5);
     txt('5-Minute Live Telemetry Graphs', mx + 24, my + 18, 22, COL.TEXT, '700');
     txt('300-second rolling history (1 Hz CAN-IHS / OBD-II ring buffer) • Spot thermal & pressure trends early', mx + 24, my + 48, 12, COL.MUTED, '500');
@@ -1556,7 +1557,25 @@
     txt('2019 Ram 1500 Live Ring Buffer  •  Tap Close to return to Master Dashboard', mx + mw / 2, my + mh - 32, 11, COL.MUTED, '600', 'center', true);
   }
 
-  /* ---------- Master Dashboard Composite Render (800x1280) ---------- */
+  function drawTopBar() {
+    ctx.fillStyle = '#0E141F'; ctx.fillRect(0, 0, W, 46);
+    ctx.fillStyle = COL.CRIMSON; ctx.fillRect(0, 46, W, 2);
+    txt('RAMOS', 14, 11, 22, COL.CRIMSON, '800');
+    txt(`${veh.extTemp}°F`, 112, 15, 15, COL.MUTED, '600', 'left', true);
+
+    btn(168, 8, 82, 30, 'Master', ds.profile === 'MASTER' && !ds.editModal, COL.CRIMSON, 13, () => setProfile('MASTER'));
+    btn(256, 8, 66, 30, 'Tow', ds.profile === 'TOW' && !ds.editModal, COL.AMBER, 13, () => setProfile('TOW'));
+    btn(328, 8, 78, 30, 'Off-Rd', ds.profile === 'OFFRD' && !ds.editModal, COL.GREEN, 13, () => setProfile('OFFRD'));
+    btn(412, 8, 82, 30, 'Mirror', ds.profile === 'MIRROR', COL.PURPLE, 13, () => { ds.profile = 'MIRROR'; ds.editModal = ds.obdModal = ds.searchModal = ds.graphsModal = false; });
+    btn(500, 8, 64, 30, 'Edit', ds.editModal, COL.CYAN, 13, () => { ds.editModal = !ds.editModal; ds.obdModal = ds.searchModal = ds.graphsModal = false; });
+
+    txt(`${Math.round(ds.fps)} FPS`, 578, 8, 14, COL.GREEN, '700', 'left', true);
+    txt(`${ds.renderMs.toFixed(1)}ms  OKC OSM`, 578, 26, 11, COL.MUTED, '600', 'left', true);
+    ctx.beginPath(); ctx.arc(728, 23, 5, 0, Math.PI * 2); ctx.fillStyle = COL.GREEN; ctx.fill();
+    txt('CAN', 739, 16, 13, COL.GREEN, '700');
+  }
+
+  /* ---------- Master Dashboard Composite Render (800x1280 + 1.0s Eased Modals) ---------- */
   function render(tSec) {
     ds.hits = [];
 
@@ -1570,31 +1589,27 @@
 
     ctx.fillStyle = COL.BG; ctx.fillRect(0, 0, W, H);
 
-    /* Top Status & Profile Bar */
-    ctx.fillStyle = '#0E141F'; ctx.fillRect(0, 0, W, 46);
-    ctx.fillStyle = COL.CRIMSON; ctx.fillRect(0, 46, W, 2);
-    txt('RAMOS', 14, 11, 22, COL.CRIMSON, '800');
-    txt(`${veh.extTemp}°F`, 112, 15, 15, COL.MUTED, '600', 'left', true);
-
-    btn(168, 8, 82, 30, 'Master', ds.profile === 'MASTER' && !ds.editModal, COL.CRIMSON, 13, () => setProfile('MASTER'));
-    btn(256, 8, 66, 30, 'Tow', ds.profile === 'TOW' && !ds.editModal, COL.AMBER, 13, () => setProfile('TOW'));
-    btn(328, 8, 78, 30, 'Off-Rd', ds.profile === 'OFFRD' && !ds.editModal, COL.GREEN, 13, () => setProfile('OFFRD'));
-    btn(412, 8, 82, 30, 'Mirror', ds.profile === 'MIRROR', COL.PURPLE, 13, () => { ds.profile = 'MIRROR'; ds.editModal = ds.obdModal = ds.searchModal = false; });
-    btn(500, 8, 64, 30, 'Edit', ds.editModal, COL.CYAN, 13, () => { ds.editModal = !ds.editModal; ds.obdModal = ds.searchModal = false; });
-
-    txt(`${Math.round(ds.fps)} FPS`, 578, 8, 14, COL.GREEN, '700', 'left', true);
-    txt(`${ds.renderMs.toFixed(1)}ms  OKC OSM`, 578, 26, 11, COL.MUTED, '600', 'left', true);
-    ctx.beginPath(); ctx.arc(728, 23, 5, 0, Math.PI * 2); ctx.fillStyle = COL.GREEN; ctx.fill();
-    txt('CAN', 739, 16, 13, COL.GREEN, '700');
-
-    /* Priority Safety Modals & Full Modals */
+    /* Advance Unified 1.0s Eased Modal Pop-In / Slide-Out State */
+    const nowMs = performance.now();
+    const dt = ds.modalLastMs > 0 ? Math.min(0.1, (nowMs - ds.modalLastMs) / 1000) : 0.016;
+    ds.modalLastMs = nowMs;
     const wantRev = veh.gear === 'R';
     const wantBs = !wantRev && ds.blindspotAutopop && veh.blinker !== 0 && !ds.autocamDismissed;
-    if (wantRev || wantBs) { drawAutoCamModal(tSec); return; }
-    if (ds.searchModal) { drawSearchModal(); return; }
-    if (ds.editModal) { drawEditModal(); return; }
-    if (ds.graphsModal) { drawGraphsModal(); return; }
-    if (ds.obdModal) { drawObdModal(tSec); return; }
+    let targetModal = 0;
+    if (wantRev) targetModal = 1;
+    else if (wantBs) { targetModal = 2; ds.modalLastBlinker = veh.blinker; }
+    else if (ds.searchModal) targetModal = 3;
+    else if (ds.editModal) targetModal = 4;
+    else if (ds.graphsModal) targetModal = 5;
+    else if (ds.obdModal) targetModal = 6;
+
+    if (targetModal !== 0) {
+      if (ds.modalKind !== targetModal) { ds.modalKind = targetModal; ds.modalT = 0; }
+      ds.modalT = Math.min(1, ds.modalT + dt); /* exact 1.0s pop-in */
+    } else if (ds.modalKind !== 0) {
+      ds.modalT = Math.max(0, ds.modalT - dt * 2.2);
+      if (ds.modalT <= 0) ds.modalKind = 0;
+    }
 
     /* Dynamic Auto-Reflow Layout */
     const pad = 10, fullW = W - 20;
@@ -1659,6 +1674,7 @@
       /* 72x72 AVRCP 1.6 BIP / iAP2 Album Cover Art Thumbnail + Dynamic Accent Glow */
       const ax = x + 14, ay = y + 12, asz = 72;
       card(ax, ay, asz, asz, 10, tr.bg, tr.col, 1.5);
+      addHit(ax, ay, asz, asz, () => { clearExpanded(); ds.mediaExpanded = true; });
       const acx = ax + asz / 2, acy = ay + asz / 2;
       ctx.beginPath(); ctx.arc(acx, acy - 3, 22, 0, Math.PI * 2); ctx.fillStyle = tr.col; ctx.fill();
       ctx.beginPath(); ctx.arc(acx, acy - 3, 11, 0, Math.PI * 2); ctx.fillStyle = tr.bg; ctx.fill();
@@ -1668,11 +1684,12 @@
 
       const tx = ax + 84;
       btn(tx, y + 12, 84, 24, tr.src, true, tr.col, 11, () => { ds.mediaIdx = (ds.mediaIdx + 1) % TRACKS.length; });
+      btn(x + w - 48, y + 12, 36, 24, 'Exp', ds.mediaExpanded, COL.BLUE, 11, () => { const on = !ds.mediaExpanded; clearExpanded(); ds.mediaExpanded = on; });
       /* Live animated EQ bars tinted to album cover accent */
       for (let i = 0; i < 6; i++) {
         const bh = ds.mediaPlaying ? (6 + Math.abs(Math.sin(tSec * 4.5 + i * 1.1)) * 16) : 4;
         ctx.fillStyle = i % 2 === 0 ? tr.col : COL.CYAN;
-        ctx.fillRect(x + w - 76 + i * 10, y + 34 - bh, 6, bh);
+        ctx.fillRect(x + w - 118 + i * 10, y + 34 - bh, 6, bh);
       }
       txt(tr.t, tx, y + 42, 18, COL.TEXT, '700');
       txt(tr.a, tx, y + 66, 12, COL.MUTED, '500');
@@ -1715,6 +1732,7 @@
       card(x, y, w, h, 10, COL.CARD_DARK, COL.BORDER_HI);
       const ay = y + (h - 36) / 2;
       card(x + 8, ay, 36, 36, 7, tr.bg, tr.col, 1.3);
+      addHit(x + 6, y + 4, 266, h - 8, () => { clearExpanded(); ds.mediaExpanded = true; });
       ctx.beginPath(); ctx.arc(x + 26, ay + 16, 10, 0, Math.PI * 2); ctx.fillStyle = tr.col; ctx.fill();
       ctx.beginPath(); ctx.arc(x + 26, ay + 16, 5, 0, Math.PI * 2); ctx.fillStyle = tr.bg; ctx.fill();
 
@@ -1991,8 +2009,9 @@
     const drawTelemCard = (x, y, w, h) => {
       card(x, y, w, h, 14, COL.CARD, COL.BORDER);
       txt('2019 Ram 1500 Telemetry', x + 14, y + 11, 15, COL.TEXT, '700');
-      txt(`4WD ${veh.drivetrain}  •  Gain ${veh.trlGain.toFixed(1)}`, x + w - 108, y + 13, 12, COL.CYAN, '600', 'right', true);
-      btn(x + w - 98, y + 6, 86, 24, '5m Graphs', ds.graphsModal, COL.CYAN, 11, () => { ds.graphsModal = true; });
+      txt(`4WD ${veh.drivetrain}  •  Gain ${veh.trlGain.toFixed(1)}`, x + w - 150, y + 13, 12, COL.CYAN, '600', 'right', true);
+      btn(x + w - 140, y + 6, 86, 24, '5m Graphs', ds.graphsModal, COL.CYAN, 11, () => { ds.graphsModal = true; });
+      btn(x + w - 48,  y + 6, 36, 24, 'Exp', ds.telemExpanded, COL.BLUE, 11, () => { const on = !ds.telemExpanded; clearExpanded(); ds.telemExpanded = on; });
 
       const cy = y + 36, lx = x + 12;
       const instMpg = calcInstMpg(tSec);
@@ -2133,6 +2152,7 @@
       if (veh.sync) txt('SYNC', lx + 186, ty, 10, COL.BLUE, '700', 'right', true);
       btn(lx, ty + 18, 44, 44, '-', false, COL.BLUE, 22, () => { veh.drvTemp = Math.max(60, veh.drvTemp - 1); if (veh.sync) veh.pasTemp = veh.drvTemp; });
       txt(`${veh.drvTemp}°`, lx + 93, ty + 21, 34, tempCol, '700', 'center', true);
+      addHit(lx + 46, ty + 18, 94, 44, () => { clearExpanded(); ds.climateExpanded = true; });
       btn(lx + 142, ty + 18, 44, 44, '+', false, COL.CRIMSON, 22, () => { veh.drvTemp = Math.min(85, veh.drvTemp + 1); if (veh.sync) veh.pasTemp = veh.drvTemp; });
       drawSeatBtn(lx, ty + 72, 58, 68, 'Heat', veh.drvHeat, COL.CRIMSON, () => { veh.drvHeat = cyc3(veh.drvHeat); if (veh.drvHeat) veh.drvVent = 0; });
       drawSeatBtn(lx + 64, ty + 72, 58, 68, 'Vent', veh.drvVent, COL.CYAN, () => { veh.drvVent = cyc3(veh.drvVent); if (veh.drvVent) veh.drvHeat = 0; });
@@ -2154,6 +2174,7 @@
       if (veh.sync) txt('LINKED', px + 186, ty, 10, COL.MUTED, '700', 'right', true);
       btn(px, ty + 18, 44, 44, '-', false, COL.BLUE, 22, () => { veh.pasTemp = Math.max(60, veh.pasTemp - 1); veh.sync = false; });
       txt(`${veh.pasTemp}°`, px + 93, ty + 21, 34, tempCol, '700', 'center', true);
+      addHit(px + 46, ty + 18, 94, 44, () => { clearExpanded(); ds.climateExpanded = true; });
       btn(px + 142, ty + 18, 44, 44, '+', false, COL.CRIMSON, 22, () => { veh.pasTemp = Math.min(85, veh.pasTemp + 1); veh.sync = false; });
       drawSeatBtn(px, ty + 72, 90, 68, 'Seat Heat', veh.pasHeat, COL.CRIMSON, () => { veh.pasHeat = cyc3(veh.pasHeat); if (veh.pasHeat) veh.pasVent = 0; });
       drawSeatBtn(px + 96, ty + 72, 90, 68, 'Seat Vent', veh.pasVent, COL.CYAN, () => { veh.pasVent = cyc3(veh.pasVent); if (veh.pasVent) veh.pasHeat = 0; });
@@ -2161,14 +2182,15 @@
       /* Center Zone: Clean Air System Command */
       const cx = divL + 10, cw = divR - divL - 20;
       const vnames = ['Face', 'Bi-Lvl', 'Floor', 'Flr+Def'];
-      txt('AIR SYSTEM', cx + 2, ty, 11, hvacOn ? COL.MUTED : COL.RED, '700');
+      txt('AIR SYSTEM  •  FULL', cx + 2, ty, 11, hvacOn ? COL.MUTED : COL.RED, '700');
       if (!hvacOn) {
-        txt('OFF  •  TAP POWER OR FAN', cx + cw - 2, ty, 11, COL.RED, '700', 'right', true);
+        txt('OFF  •  TAP PWR', cx + cw - 2, ty, 11, COL.RED, '700', 'right', true);
       } else if (veh.auto) {
         txt(`AUTO  •  SPEED ${veh.fan}/7`, cx + cw - 2, ty, 11, COL.GREEN, '700', 'right', true);
       } else {
         txt(`SPEED ${veh.fan}/7  •  ${vnames[veh.ventMode]}`, cx + cw - 2, ty, 11, COL.CYAN, '700', 'right', true);
       }
+      addHit(cx, ty - 4, cw, 20, () => { clearExpanded(); ds.climateExpanded = true; });
 
       /* Row 1: Inline Power + [-] + Direct-Tap 7-Speed Blower Track + [+] */
       const by = ty + 18, bh = 44;
@@ -2246,50 +2268,556 @@
       });
     };
 
-    if (ds.modCamera && ds.camExpanded) {
-      const ch = Math.min(474, workH);
-      drawCamCard(pad, curY, fullW, ch); curY += ch + pad;
-      const rem = availBot - (ds.modClimate ? climH + pad : 0) - curY;
-      if (ds.modTelem && rem >= 180) { drawTelemCard(pad, curY, fullW, 224); curY += 234; }
-    } else if (ds.modNav && ds.navExpanded) {
-      drawNavCard(pad, curY, fullW, workH);
-    } else {
-      const isSpecHero = ds.profile === 'TOW' || ds.profile === 'OFFRD';
-      const hasHero = isSpecHero || ds.modNav;
-      const hasMidRight = isSpecHero ? ds.modNav : ds.modMedia;
-      const hasMid = ds.modCamera || hasMidRight;
-      const midH = hasMid ? 240 : 0;
-      const telH = ds.modTelem ? 224 : 0;
-      let rows = 0, fixed = 0;
-      if (hasHero) rows++;
-      if (hasMid) { fixed += midH; rows++; }
-      if (ds.modTelem) { fixed += telH; rows++; }
-      const gaps = rows > 1 ? (rows - 1) * pad : 0;
-      const heroH = hasHero ? (workH - fixed - gaps) : 0;
+    /* ---------- Full-Screen Studio Views (Telemetry, Media Visualizer, Climate) ---------- */
+    const drawTelemFull = (x, y, w, h) => {
+      card(x, y, w, h, 14, COL.CARD, COL.CYAN, 1.5);
+      ctx.fillStyle = COL.CYAN; ctx.fillRect(x + 14, y, w - 28, 2);
+      txt('2019 Ram 1500 Telemetry Studio', x + 16, y + 12, 20, COL.TEXT, '700');
+      txt(`4WD ${veh.drivetrain}  •  5-MIN LIVE`, x + 354, y + 16, 12, COL.CYAN, '700', 'left', true);
+      btn(x + w - 246, y + 8, 92, 30, '5m Graphs', false, COL.CYAN,  12, () => { ds.graphsModal = true; });
+      btn(x + w - 148, y + 8, 84, 30, 'OBD-II',    false, COL.GREEN, 12, () => { ds.obdModal = true; });
+      btn(x + w - 58,  y + 8, 46, 30, 'Min',       true,  COL.BLUE,  12, () => { ds.telemExpanded = false; });
 
-      if (hasHero && heroH > 100) {
-        if (ds.profile === 'TOW') drawTowHero(pad, curY, fullW, heroH);
-        else if (ds.profile === 'OFFRD') drawOffRoadHero(pad, curY, fullW, heroH);
-        else drawNavCard(pad, curY, fullW, heroH);
-        curY += heroH + pad;
+      const p = 12, innerW = w - p * 2, rx = x + p;
+      const r1y = y + 48, r1h = 246;
+      const instMpg = calcInstMpg(tSec), avgMpg = histAvg(hist.mpg);
+      const gph = instMpg > 1 ? (veh.speed / instMpg) : 0.75;
+      const curLoad = Math.round(34 + 8 * Math.sin(tSec * 0.45));
+      const ecoMds = instMpg >= avgMpg && curLoad < 42 && !veh.towHaul;
+      const mpgCol = ecoMds ? COL.GREEN : (instMpg < 13 ? COL.AMBER : COL.CYAN);
+
+      card(rx, r1y, innerW, r1h, 12, COL.CARD_DARK, ecoMds ? COL.GREEN : COL.BORDER_HI);
+      txt('Fuel Economy & HEMI MDS Eco Intelligence', rx + 16, r1y + 12, 15, COL.TEXT, '700');
+      card(rx + innerW - 134, r1y + 9, 120, 24, 6, ecoMds ? '#0B2419' : '#1E293B', ecoMds ? COL.GREEN : COL.BORDER);
+      txt(ecoMds ? 'MDS: ECO 4-CYL' : 'MDS: HEMI V8', rx + innerW - 74, r1y + 15, 11, ecoMds ? COL.GREEN : COL.AMBER, '700', 'center', true);
+
+      txt(instMpg.toFixed(1), rx + 16, r1y + 44, 48, mpgCol, '700', 'left', true);
+      txt('MPG', rx + 148, r1y + 66, 16, COL.MUTED, '700');
+      txt(`5m Avg:  ${avgMpg.toFixed(1)} MPG`, rx + 16, r1y + 108, 14, COL.TEXT, '600', 'left', true);
+      txt(`Burn:    ${gph.toFixed(1)} gal/hr`, rx + 16, r1y + 132, 14, COL.CYAN, '600', 'left', true);
+      txt('Range:   312 mi', rx + 16, r1y + 156, 14, COL.GREEN, '600', 'left', true);
+      txt(`Load:    ${curLoad}%`, rx + 16, r1y + 180, 14, COL.AMBER, '600', 'left', true);
+      txt('4-Cyl Eco Duty (5m): 64%', rx + 16, r1y + 206, 11, COL.MUTED, '600', 'left', true);
+
+      const gx = rx + 226, gy = r1y + 42, gw = innerW - 242, gh = r1h - 56;
+      card(gx, gy, gw, gh, 10, '#070B11', '#1E293B');
+      ctx.fillStyle = '#131D2B';
+      for (let g = 1; g < 4; g++) ctx.fillRect(gx + 6, gy + (gh * g) / 4, gw - 12, 1);
+      txt('MPG (8..28)', gx + 10, gy + 8, 11, mpgCol, '700', 'left', true);
+      txt('Engine Load (0..100%)', gx + gw - 10, gy + 8, 11, COL.AMBER, '700', 'right', true);
+      drawSparkline(hist.load, 0, 100, gx + 8, gy + 26, gw - 16, gh - 46, COL.AMBER, 2);
+      drawSparkline(hist.mpg, 8, 28, gx + 8, gy + 26, gw - 16, gh - 46, mpgCol, 3);
+      txt('-5:00', gx + 10, gy + gh - 18, 10, COL.MUTED, '600', 'left', true);
+      txt('-2:30', gx + gw / 2, gy + gh - 18, 10, COL.MUTED, '600', 'center', true);
+      txt('LIVE', gx + gw - 10, gy + gh - 18, 10, COL.MUTED, '600', 'right', true);
+
+      const r2y = r1y + r1h + 12, r2h = 256, halfW = Math.floor((innerW - p) / 2), r2x = rx + halfW + p;
+      card(rx, r2y, halfW, r2h, 12, COL.CARD_DARK, COL.BORDER_HI);
+      txt('Thermal Triangle (5-Min)', rx + 14, r2y + 12, 14, COL.TEXT, '700');
+      txt('210° Warn', rx + halfW - 14, r2y + 13, 11, COL.RED, '700', 'right', true);
+      txt(`Trn ${veh.trans}°`, rx + 14, r2y + 38, 18, COL.GREEN, '700', 'left', true);
+      txt(`Clt ${veh.coolant}°`, rx + 134, r2y + 38, 18, COL.BLUE, '700', 'left', true);
+      txt('Oil 203°', rx + 252, r2y + 38, 18, COL.AMBER, '700', 'left', true);
+      const tgx = rx + 14, tgy = r2y + 70, tgw = halfW - 28, tgh = r2h - 84;
+      card(tgx, tgy, tgw, tgh, 9, '#070B11', '#1E293B');
+      ctx.fillStyle = '#7F1D1D'; ctx.fillRect(tgx + 6, tgy + tgh - ((210 - 155) / 75) * tgh, tgw - 12, 1);
+      drawSparkline(hist.trans, 155, 230, tgx + 6, tgy + 8, tgw - 12, tgh - 16, COL.GREEN, 2.2);
+      drawSparkline(hist.coolant, 155, 230, tgx + 6, tgy + 8, tgw - 12, tgh - 16, COL.BLUE, 2.2);
+
+      card(r2x, r2y, halfW, r2h, 12, COL.CARD_DARK, COL.BORDER_HI);
+      txt('Oil Pressure & Charging', r2x + 14, r2y + 12, 14, COL.TEXT, '700');
+      txt(`${veh.oilPsi} PSI`, r2x + 14, r2y + 38, 22, COL.CYAN, '700', 'left', true);
+      txt(`${veh.batt.toFixed(1)} V`, r2x + halfW - 14, r2y + 38, 22, COL.GREEN, '700', 'right', true);
+      const ogx = r2x + 14, ogy = r2y + 70, ogw = halfW - 28, ogh = r2h - 84;
+      card(ogx, ogy, ogw, ogh, 9, '#070B11', '#1E293B');
+      drawSparkline(hist.oil, 15, 65, ogx + 6, ogy + 8, ogw - 12, ogh - 16, COL.CYAN, 2.2);
+      drawSparkline(hist.batt, 12, 15, ogx + 6, ogy + 8, ogw - 12, ogh - 16, COL.GREEN, 2.2);
+
+      const r3y = r2y + r2h + 12, r3h = 230;
+      card(rx, r3y, halfW, r3h, 12, COL.CARD_DARK, COL.BORDER_HI);
+      txt('4-Corner TPMS & Tire Watch', rx + 14, r3y + 12, 14, COL.TEXT, '700');
+      txt('ALL NOMINAL', rx + halfW - 14, r3y + 13, 11, COL.GREEN, '700', 'right', true);
+      const tcx = rx + halfW / 2, tcy = r3y + 124;
+      card(tcx - 34, tcy - 72, 68, 144, 14, '#131E2E', COL.BORDER_HI);
+      txt('RAM', tcx, tcy - 8, 12, COL.MUTED, '700', 'center');
+      [[-46, -60], [34, -60], [-46, 30], [34, 30]].forEach(([dx, dy]) => card(tcx + dx, tcy + dy, 12, 30, 4, COL.GREEN, COL.TEXT));
+      txt(String(veh.tpms[0]), rx + 22, r3y + 62, 24, COL.GREEN, '700', 'left', true);
+      txt('FL PSI • 82°F', rx + 22, r3y + 90, 10, COL.MUTED, '600', 'left', true);
+      txt(String(veh.tpms[1]), rx + halfW - 22, r3y + 62, 24, COL.GREEN, '700', 'right', true);
+      txt('FR PSI • 83°F', rx + halfW - 22, r3y + 90, 10, COL.MUTED, '600', 'right', true);
+      txt(String(veh.tpms[2]), rx + 22, r3y + 150, 24, COL.GREEN, '700', 'left', true);
+      txt('RL PSI • 80°F', rx + 22, r3y + 178, 10, COL.MUTED, '600', 'left', true);
+      txt(String(veh.tpms[3]), rx + halfW - 22, r3y + 150, 24, COL.GREEN, '700', 'right', true);
+      txt('RR PSI • 81°F', rx + halfW - 22, r3y + 178, 10, COL.MUTED, '600', 'right', true);
+
+      card(r2x, r3y, halfW, r3h, 12, COL.CARD_DARK, COL.BORDER_HI);
+      txt('Chassis IMU & Steering', r2x + 14, r3y + 12, 14, COL.TEXT, '700');
+      txt(`STEER ${veh.steer >= 0 ? '+' : ''}${veh.steer}°`, r2x + halfW - 14, r3y + 13, 11, COL.CYAN, '700', 'right', true);
+      const hcx = r2x + halfW / 2, hcy = r3y + 114, rad = veh.roll * Math.PI / 180;
+      ctx.beginPath(); ctx.arc(hcx, hcy, 62, 0, Math.PI * 2); ctx.strokeStyle = '#334155'; ctx.lineWidth = 1.8; ctx.stroke();
+      ctx.strokeStyle = COL.AMBER; ctx.lineWidth = 4; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(hcx - Math.cos(rad) * 56, hcy - Math.sin(rad) * 56 + veh.pitch);
+      ctx.lineTo(hcx + Math.cos(rad) * 56, hcy + Math.sin(rad) * 56 + veh.pitch); ctx.stroke();
+      ctx.beginPath(); ctx.arc(hcx, hcy, 5, 0, Math.PI * 2); ctx.fillStyle = '#FFFFFF'; ctx.fill();
+      txt(`PITCH ${veh.pitch >= 0 ? '+' : ''}${veh.pitch}°`, r2x + 16, r3y + r3h - 32, 14, COL.AMBER, '700', 'left', true);
+      txt(`ROLL ${veh.roll >= 0 ? '+' : ''}${veh.roll}°`, r2x + halfW - 16, r3y + r3h - 32, 14, COL.AMBER, '700', 'right', true);
+
+      const r4y = r3y + r3h + 12, r4h = (y + h - 12) - r4y;
+      if (r4h >= 120) {
+        const hasD = veh.dtcs.length > 0;
+        card(rx, r4y, innerW, r4h, 12, COL.CARD_DARK, hasD ? COL.RED : COL.GREEN);
+        txt('Live OBD-II Engine PIDs (Read-Only • No SGW Bypass)', rx + 14, r4y + 12, 14, COL.TEXT, '700');
+        txt(hasD ? `${veh.dtcs.length} FAULT CODES` : '0 ACTIVE FAULTS', rx + innerW - 14, r4y + 13, 12, hasD ? COL.RED : COL.GREEN, '700', 'right', true);
+        const pids = [
+          ['STFT Bank 1', `${(1.6 + 0.4 * Math.sin(tSec)).toFixed(1)}%`, COL.CYAN],
+          ['LTFT Bank 1', '-2.3%', COL.CYAN],
+          ['Timing Adv', `${(14.5 + 1.2 * Math.cos(tSec * 0.6)).toFixed(1)}°`, COL.GREEN],
+          ['Intake Air', '84°F', COL.AMBER],
+          ['Air/Fuel', '14.7', COL.GREEN],
+          ['Knock Ret', '0.0°', COL.GREEN],
+        ];
+        const pw = Math.floor((innerW - 28 - 40) / 6);
+        pids.forEach(([k, val, c], i) => {
+          const px2 = rx + 14 + i * (pw + 8);
+          card(px2, r4y + 42, pw, r4h - 56, 9, '#09101A', COL.BORDER);
+          txt(k, px2 + pw / 2, r4y + 52, 11, COL.MUTED, '600', 'center');
+          txt(val, px2 + pw / 2, r4y + 76, 20, c, '700', 'center', true);
+        });
+        addHit(rx, r4y, innerW, r4h, () => { ds.obdModal = true; });
       }
-      if (hasMid) {
-        if (ds.modCamera && hasMidRight) {
-          drawCamCard(pad, curY, 364, midH);
-          if (isSpecHero) drawMiniMapCard(pad + 374, curY, fullW - 374, midH);
-          else drawMediaCard(pad + 374, curY, fullW - 374, midH);
-        } else if (ds.modCamera) {
-          drawCamCard(pad + (fullW - 420) / 2, curY, 420, midH);
-        } else if (hasMidRight) {
-          if (isSpecHero) drawMiniMapCard(pad, curY, fullW, midH);
-          else drawMediaCard(pad, curY, fullW, midH);
+    };
+
+    const drawITunesViz = (vx, vy, vw, vh, mode, acc, sub) => {
+      ctx.save();
+      card(vx, vy, vw, vh, 14, '#05070C', acc, 1.5);
+      ctx.beginPath(); ctx.roundRect(vx + 2, vy + 2, vw - 4, vh - 4, 12); ctx.clip();
+
+      const spd = ds.mediaPlaying ? 1.0 : 0.12;
+      const t = tSec * spd;
+      const beat = ds.mediaPlaying ? (0.55 + 0.45 * Math.pow(0.5 + 0.5 * Math.sin(tSec * 6.8), 2)) : 0.2;
+      const cx = vx + vw / 2, cy = vy + vh / 2;
+
+      const radG = ctx.createRadialGradient(cx, cy, 12, cx, cy, vh * 0.65);
+      radG.addColorStop(0, `${acc}33`); radG.addColorStop(0.55, `${sub}18`); radG.addColorStop(1, '#05070C00');
+      ctx.fillStyle = radG; ctx.fillRect(vx, vy, vw, vh);
+
+      if (mode === 0) {
+        const rcols = [sub, acc, COL.CYAN, '#A855F7', '#F8FAFC'];
+        for (let r = 0; r < 5; r++) {
+          ctx.beginPath();
+          ctx.strokeStyle = rcols[r];
+          ctx.lineWidth = r === 4 ? 1.8 : (r === 1 ? 3.5 : 2.5);
+          ctx.shadowColor = rcols[r]; ctx.shadowBlur = r === 4 ? 10 : 14;
+          for (let sx = vx + 8; sx <= vx + vw - 8; sx += 6) {
+            const u = (sx - vx) / vw;
+            const env = Math.sin(u * Math.PI);
+            const w1 = Math.sin(u * (5.5 + r * 1.3) + t * (2.6 + r * 0.45));
+            const w2 = Math.cos(u * (9.2 - r * 0.8) - t * (1.9 + r * 0.35));
+            const sy = cy + (w1 * 0.65 + w2 * 0.35) * (vh * 0.34) * env * (0.55 + 0.45 * beat) * (1 - r * 0.1);
+            if (sx === vx + 8) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+          }
+          ctx.stroke();
         }
-        curY += midH + pad;
+        ctx.shadowBlur = 16;
+        ctx.strokeStyle = acc; ctx.lineWidth = 2.4;
+        ctx.beginPath(); ctx.arc(cx, cy, 44 + beat * 46, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = COL.CYAN; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.arc(cx, cy, (44 + beat * 46) * 0.65, 0, Math.PI * 2); ctx.stroke();
+        ctx.shadowBlur = 0;
+
+        for (let p = 0; p < 28; p++) {
+          const ang = t * (0.7 + (p % 5) * 0.18) + p * 0.618 * Math.PI * 2;
+          const rad = (48 + (p * 13 % 165)) * (0.85 + 0.25 * beat);
+          const px2 = cx + Math.cos(ang) * rad * 1.45, py2 = cy + Math.sin(ang) * rad * 0.82;
+          ctx.beginPath(); ctx.arc(px2, py2, p % 4 === 0 ? 3.8 : 2, 0, Math.PI * 2);
+          ctx.fillStyle = p % 3 === 0 ? '#FFFFFF' : (p % 3 === 1 ? COL.CYAN : acc);
+          ctx.fill();
+        }
+        const nbars = 32, bw = (vw - 48) / nbars;
+        for (let i = 0; i < nbars; i++) {
+          const f = Math.abs(Math.sin(t * 4.2 + i * 0.42)) * Math.abs(Math.cos(t * 2.1 - i * 0.19));
+          const bh = 6 + f * 62 * beat;
+          card(vx + 24 + i * bw, vy + vh - 10 - bh, bw - 4, bh, 2, (i & 1) ? COL.CYAN : acc, null);
+        }
+      } else if (mode === 1) {
+        const nbars = 32, bw = (vw - 40) / nbars;
+        for (let i = 0; i < nbars; i++) {
+          const dc = Math.abs(i - 15.5) / 15.5;
+          const wave = 0.25 + 0.75 * Math.abs(Math.sin(t * 5.2 + i * 0.48)) * (1.15 - 0.55 * dc);
+          const bh = Math.max(6, wave * (vh / 2 - 26) * (0.65 + 0.35 * beat));
+          const bx = vx + 20 + i * bw;
+          const colU = i < 10 ? acc : (i < 22 ? COL.CYAN : sub);
+          card(bx, cy - bh, bw - 4, bh, 3, colU, null);
+          card(bx, cy + 2, bw - 4, bh * 0.65, 3, `${colU}44`, null);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(bx, cy - bh - 9 - Math.abs(Math.sin(t * 2.2 + i)) * 9, bw - 4, 3);
+        }
+      } else if (mode === 2) {
+        const pts = [];
+        for (let i = 0; i < 28; i++) {
+          const ph = t * 1.45 + i * 0.23;
+          pts.push([
+            cx + Math.sin(ph * 2 + 0.5) * Math.cos(ph * 0.7) * vw * 0.39,
+            cy + Math.sin(ph * 3) * Math.cos(ph * 0.5) * vh * 0.37,
+          ]);
+        }
+        ctx.lineWidth = 2;
+        for (let i = 0; i < pts.length - 1; i++) {
+          ctx.strokeStyle = (i & 1) ? COL.CYAN : acc;
+          ctx.beginPath(); ctx.moveTo(pts[i][0], pts[i][1]); ctx.lineTo(pts[i + 1][0], pts[i + 1][1]); ctx.stroke();
+        }
+        pts.forEach(([ox, oy], i) => {
+          const r = 4 + (0.5 + 0.5 * Math.sin(t * 4 + i)) * 8 * beat;
+          ctx.beginPath(); ctx.arc(ox, oy, r, 0, Math.PI * 2);
+          ctx.fillStyle = i % 3 === 0 ? '#FFFFFF' : (i % 3 === 1 ? acc : COL.CYAN); ctx.fill();
+        });
+        ctx.strokeStyle = sub; ctx.lineWidth = 2.2;
+        ctx.beginPath(); ctx.arc(cx, cy, 32 + beat * 38, 0, Math.PI * 2); ctx.stroke();
+      } else {
+        const vr = vh / 2 - 34;
+        ctx.beginPath(); ctx.arc(cx, cy, vr, 0, Math.PI * 2); ctx.fillStyle = '#0B0F17'; ctx.fill();
+        for (let g = 1; g <= 5; g++) {
+          ctx.beginPath(); ctx.arc(cx, cy, vr - g * 18, 0, Math.PI * 2); ctx.strokeStyle = '#1E293B'; ctx.lineWidth = 1.2; ctx.stroke();
+        }
+        ctx.beginPath(); ctx.arc(cx, cy, vr, 0, Math.PI * 2); ctx.strokeStyle = acc; ctx.lineWidth = 2.5; ctx.stroke();
+        ctx.beginPath(); ctx.arc(cx, cy, 42, 0, Math.PI * 2); ctx.fillStyle = acc; ctx.fill();
+        ctx.beginPath(); ctx.arc(cx, cy, 10, 0, Math.PI * 2); ctx.fillStyle = '#05070C'; ctx.fill();
+        for (let k = 0; k < 2; k++) {
+          const a = t * 1.9 + k * Math.PI;
+          ctx.strokeStyle = COL.CYAN; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * 44, cy + Math.sin(a) * 44);
+          ctx.lineTo(cx + Math.cos(a) * (vr - 12), cy + Math.sin(a) * (vr - 12)); ctx.stroke();
+        }
+        for (let ch = 0; ch < 2; ch++) {
+          const baseY = ch === 0 ? vy + 54 : vy + vh - 54;
+          ctx.beginPath(); ctx.strokeStyle = ch ? COL.CYAN : acc; ctx.lineWidth = 2.2;
+          for (let sx = vx + 16; sx <= vx + vw - 16; sx += 6) {
+            const u = (sx - vx) / vw;
+            const sy = baseY + Math.sin(u * 22 + t * (ch ? -8 : 7.5)) * Math.sin(u * Math.PI) * 30 * beat;
+            if (sx === vx + 16) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+          }
+          ctx.stroke();
+        }
       }
-      if (ds.modTelem) { drawTelemCard(pad, curY, fullW, telH); }
+      ctx.restore();
+    };
+
+    const drawMediaFull = (x, y, w, h) => {
+      const tr = TRACKS[ds.mediaIdx & 3];
+      const vnames = ['Nebula', 'Spectrum', 'Orbs', 'Wave'];
+      card(x, y, w, h, 14, COL.CARD, tr.col, 1.5);
+      ctx.fillStyle = tr.col; ctx.fillRect(x + 14, y, w - 28, 2);
+
+      txt('Media Studio', x + 16, y + 12, 19, COL.TEXT, '700');
+      vnames.forEach((vn, i) => {
+        btn(x + 170 + i * 82, y + 9, 76, 28, vn, ds.mediaVizMode === i, tr.col, 11, () => { ds.mediaVizMode = i; });
+      });
+      btn(x + w - 150, y + 9, 86, 28, 'Auto-EQ', false, COL.CYAN, 12, () => { ds.editModal = true; ds.editTab = 1; });
+      btn(x + w - 58,  y + 9, 46, 28, 'Min',     true,  COL.BLUE, 12, () => { ds.mediaExpanded = false; });
+
+      const p = 14, vizY = y + 48, vizH = Math.max(280, h - 430);
+      drawITunesViz(x + p, vizY, w - p * 2, vizH, ds.mediaVizMode, tr.col, tr.sub);
+      addHit(x + p, vizY, w - p * 2, vizH, () => { ds.mediaVizMode = (ds.mediaVizMode + 1) & 3; });
+      card(x + p + 12, vizY + 12, 254, 24, 7, 'rgba(10,14,23,0.88)', COL.BORDER_HI);
+      txt(`VISUALIZER: ${vnames[ds.mediaVizMode]} • TAP CYCLE`, x + p + 22, vizY + 18, 11, tr.col, '700', 'left', true);
+
+      const npy = vizY + vizH + 14;
+      card(x + p, npy, w - p * 2, 168, 12, COL.CARD_DARK, COL.BORDER_HI);
+      const ax = x + p + 14, ay = npy + 14, asz = 140;
+      card(ax, ay, asz, asz, 12, tr.bg, tr.col, 1.6);
+      ctx.beginPath(); ctx.arc(ax + 70, ay + 64, 44, 0, Math.PI * 2); ctx.fillStyle = tr.col; ctx.fill();
+      ctx.beginPath(); ctx.arc(ax + 70, ay + 64, 22, 0, Math.PI * 2); ctx.fillStyle = tr.bg; ctx.fill();
+      ctx.beginPath(); ctx.arc(ax + 70, ay + 64, 44, 0, Math.PI * 2); ctx.strokeStyle = '#FFFFFFCC'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = tr.sub; ctx.fillRect(ax + 14, ay + 90, 112, 5);
+      ctx.fillStyle = tr.col; ctx.fillRect(ax + 24, ay + 104, 92, 3);
+
+      const tx = x + p + 172;
+      btn(tx, npy + 16, 108, 28, tr.src, true, tr.col, 12, () => { ds.mediaIdx = (ds.mediaIdx + 1) % TRACKS.length; });
+      txt('TI C66x DSP • 10-BAND EQ ACTIVE', x + w - p - 18, npy + 21, 12, COL.GREEN, '700', 'right', true);
+      txt(tr.t, tx, npy + 54, 28, COL.TEXT, '700');
+      txt(tr.a, tx, npy + 92, 14, COL.MUTED, '500');
+      const prog = (tSec * (ds.mediaPlaying ? 0.025 : 0) + 0.32) % 1;
+      const secCur = Math.floor(prog * 243);
+      bar(tx, npy + 124, w - p * 2 - 190, 9, prog, tr.col, '#1E293B');
+      txt(`${Math.floor(secCur / 60)}:${String(secCur % 60).padStart(2, '0')}`, tx, npy + 139, 12, COL.MUTED, '600', 'left', true);
+      txt('4:03', x + w - p - 18, npy + 139, 12, COL.MUTED, '600', 'right', true);
+
+      const tby = npy + 182, tbw = Math.floor((w - p * 2 - 20) / 3);
+      btn(x + p, tby, tbw, 68, '◀◀', false, COL.BORDER_HI, 22, () => { ds.mediaIdx = (ds.mediaIdx + 3) % 4; });
+      btn(x + p + tbw + 10, tby, tbw, 68, ds.mediaPlaying ? '❚❚' : '▶', ds.mediaPlaying, COL.GREEN, 24, () => { ds.mediaPlaying = !ds.mediaPlaying; });
+      btn(x + p + (tbw + 10) * 2, tby, tbw, 68, '▶▶', false, COL.BORDER_HI, 22, () => { ds.mediaIdx = (ds.mediaIdx + 1) % 4; });
+
+      const vy = tby + 84;
+      card(x + p, vy, w - p * 2, 86, 12, COL.CARD_DARK, COL.BORDER);
+      txt(ds.mediaMuted ? 'MASTER VOLUME (MUTED)' : 'MASTER VOLUME', x + p + 16, vy + 10, 13, ds.mediaMuted ? COL.RED : COL.MUTED, '700');
+      txt(ds.mediaMuted ? 'MUTE' : `${ds.mediaVol} / 38`, x + w - p - 16, vy + 8, 18, ds.mediaMuted ? COL.RED : COL.TEXT, '700', 'right', true);
+      bar(x + p + 16, vy + 32, w - p * 2 - 32, 8, ds.mediaMuted ? 0 : (ds.mediaVol / 38), ds.mediaMuted ? COL.MUTED : COL.CRIMSON, '#1E293B');
+      const vbw = Math.floor((w - p * 2 - 48) / 3);
+      btn(x + p + 16, vy + 46, vbw, 32, ds.mediaMuted ? 'Unmute' : 'Mute', ds.mediaMuted, COL.RED, 14, () => { ds.mediaMuted = !ds.mediaMuted; });
+      btn(x + p + 24 + vbw, vy + 46, vbw, 32, '-', false, COL.CRIMSON, 22, () => { ds.mediaMuted = false; ds.mediaVol = Math.max(0, ds.mediaVol - 1); });
+      btn(x + p + 32 + vbw * 2, vy + 46, vbw, 32, '+', false, COL.CRIMSON, 22, () => { ds.mediaMuted = false; ds.mediaVol = Math.min(38, ds.mediaVol + 1); });
+    };
+
+    const tempColor = tf => (tf <= 68 ? COL.CYAN : (tf <= 72 ? '#60A5FA' : (tf <= 76 ? COL.AMBER : COL.CRIMSON)));
+    const drawClimateFull = (x, y, w, h) => {
+      const hvacOn = veh.fan > 0;
+      const topAcc = !hvacOn ? '#5B2129' : (veh.auto ? COL.GREEN : COL.CYAN);
+      card(x, y, w, h, 14, '#0E141F', topAcc, 1.5);
+      ctx.fillStyle = topAcc; ctx.fillRect(x + 14, y, w - 28, 2);
+
+      txt('Cabin Climate & Comfort Studio', x + 16, y + 12, 20, COL.TEXT, '700');
+      btn(x + w - 252, y + 8, 86, 30, 'Max A/C', veh.ac && veh.fan === 7 && veh.drvTemp === 60, COL.CYAN, 12, () => {
+        veh.drvTemp = veh.pasTemp = 60; veh.fan = veh.lastFan = 7; veh.ac = true; veh.recirc = true; veh.ventMode = 0; veh.auto = false;
+      });
+      btn(x + w - 160, y + 8, 94, 30, 'Max Def', veh.defF && veh.fan === 7, COL.AMBER, 12, () => {
+        veh.fan = veh.lastFan = 7; veh.defF = true; veh.ventMode = 3; veh.recirc = false; veh.auto = false;
+      });
+      btn(x + w - 60, y + 8, 48, 30, 'Min', true, COL.BLUE, 12, () => { ds.climateExpanded = false; });
+
+      const p = 14, innerW = w - p * 2, rx = x + p, cyc3 = v => (v === 0 ? 3 : v - 1);
+      const cabY = y + 48, cabH = 556;
+      card(rx, cabY, innerW, cabH, 14, '#080D15', COL.BORDER_HI);
+
+      const ccx = rx + innerW / 2, bodyW = 348, bodyH = 486, bx0 = ccx - bodyW / 2, by0 = cabY + 34;
+      card(bx0 - 24, by0 + 70, 22, 42, 6, '#162030', COL.BORDER_HI);
+      card(bx0 + bodyW + 2, by0 + 70, 22, 42, 6, '#162030', COL.BORDER_HI);
+      card(bx0, by0, bodyW, bodyH, 38, '#101826', COL.BORDER_HI, 1.5);
+      card(bx0 + 24, by0 + 18, bodyW - 48, 56, 16, '#0B192B', veh.defF ? COL.AMBER : '#263548');
+      txt(veh.defF ? 'FRONT DEFROST ACTIVE' : 'WINDSHIELD', ccx, by0 + 38, 11, veh.defF ? COL.AMBER : COL.MUTED, '700', 'center', true);
+      card(bx0 + 20, by0 + 84, bodyW - 40, 32, 8, '#182334', COL.BORDER);
+      card(ccx - 24, by0 + 88, 48, 24, 5, '#0D1B2A', COL.CYAN);
+      txt('12"', ccx, by0 + 95, 10, COL.CYAN, '700', 'center', true);
+
+      const swx = bx0 + 86, swy = by0 + 132;
+      ctx.beginPath(); ctx.arc(swx, swy, 20, 0, Math.PI * 2); ctx.strokeStyle = veh.wheelHeat ? COL.CRIMSON : '#64748B'; ctx.lineWidth = 4; ctx.stroke();
+      ctx.beginPath(); ctx.arc(swx, swy, 5, 0, Math.PI * 2); ctx.fillStyle = veh.wheelHeat ? COL.CRIMSON : '#64748B'; ctx.fill();
+      addHit(swx - 24, swy - 24, 48, 48, () => { veh.wheelHeat = !veh.wheelHeat; });
+
+      const dSx = bx0 + 34, pSx = bx0 + bodyW - 134, fSy = by0 + 164;
+      const dBg = veh.drvHeat ? '#3D161A' : (veh.drvVent ? '#0C2A3D' : '#1A2435');
+      const dBd = veh.drvHeat ? COL.CRIMSON : (veh.drvVent ? COL.CYAN : COL.BORDER_HI);
+      card(dSx, fSy, 100, 118, 16, dBg, dBd, 1.5);
+      txt('DRIVER', dSx + 50, fSy + 28, 12, COL.TEXT, '700', 'center');
+      txt(veh.drvHeat ? `HEAT ${veh.drvHeat}/3` : (veh.drvVent ? `VENT ${veh.drvVent}/3` : 'SEAT'), dSx + 50, fSy + 52, 12, dBd, '700', 'center', true);
+      addHit(dSx, fSy, 100, 118, () => { if (veh.drvVent) veh.drvVent = cyc3(veh.drvVent); else veh.drvHeat = cyc3(veh.drvHeat); });
+
+      const pBg = veh.pasHeat ? '#3D161A' : (veh.pasVent ? '#0C2A3D' : '#1A2435');
+      const pBd = veh.pasHeat ? COL.CRIMSON : (veh.pasVent ? COL.CYAN : COL.BORDER_HI);
+      card(pSx, fSy, 100, 118, 16, pBg, pBd, 1.5);
+      txt('PASS', pSx + 50, fSy + 28, 12, COL.TEXT, '700', 'center');
+      txt(veh.pasHeat ? `HEAT ${veh.pasHeat}/3` : (veh.pasVent ? `VENT ${veh.pasVent}/3` : 'SEAT'), pSx + 50, fSy + 52, 12, pBd, '700', 'center', true);
+      addHit(pSx, fSy, 100, 118, () => { if (veh.pasVent) veh.pasVent = cyc3(veh.pasVent); else veh.pasHeat = cyc3(veh.pasHeat); });
+
+      card(ccx - 24, fSy + 6, 48, 110, 10, '#131C2B', COL.BORDER);
+      card(bx0 + 30, by0 + 302, bodyW - 60, 74, 14, '#162030', COL.BORDER);
+      txt('CREW CAB REAR ZONE', ccx, by0 + 324, 12, COL.MUTED, '700', 'center');
+      txt(hvacOn ? 'REAR CONSOLE VENTS ACTIVE' : 'REAR VENTS OFF', ccx, by0 + 346, 11, hvacOn ? COL.CYAN : COL.MUTED, '700', 'center', true);
+      card(bx0 + 44, by0 + 388, bodyW - 88, 18, 6, '#0B192B', veh.defR ? COL.AMBER : '#263548');
+      if (veh.defR) txt('REAR DEFROST ON', ccx, by0 + 392, 10, COL.AMBER, '700', 'center', true);
+
+      if (hvacOn) {
+        const flowSpd = 2.5 + veh.fan * 1.1;
+        const dCol = tempColor(veh.drvTemp), pCol = tempColor(veh.pasTemp), vm = veh.ventMode & 3;
+        if (vm === 0 || vm === 1) {
+          for (const [sx, col] of [[dSx + 50, dCol], [pSx + 50, pCol]]) {
+            for (const lane of [-18, 18]) {
+              ctx.beginPath(); ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.lineCap = 'round';
+              for (let k = 0; k <= 12; k++) {
+                const ny = by0 + 116 + k * 14;
+                const nx = sx + lane + Math.sin(k * 0.7 - tSec * flowSpd) * 7;
+                if (k === 0) ctx.moveTo(nx, ny); else ctx.lineTo(nx, ny);
+              }
+              ctx.stroke();
+            }
+          }
+        }
+        if (vm === 1 || vm === 2 || vm === 3) {
+          for (const [sx, col] of [[dSx + 50, dCol], [pSx + 50, pCol]]) {
+            for (let k = 0; k < 4; k++) {
+              const ph = (tSec * flowSpd * 0.35 + k * 0.25) % 1;
+              ctx.beginPath(); ctx.arc(sx - 16 + k * 11, by0 + 122 + ph * 48, 4, 0, Math.PI * 2);
+              ctx.fillStyle = col; ctx.fill();
+            }
+          }
+        }
+        if (vm === 3 || veh.defF) {
+          const defc = veh.defF ? COL.AMBER : dCol;
+          for (let k = 0; k < 5; k++) {
+            const wx = bx0 + 62 + k * 55;
+            ctx.beginPath(); ctx.strokeStyle = defc; ctx.lineWidth = 3;
+            for (let s = 0; s <= 5; s++) {
+              const ny = by0 + 82 - s * 11, nx = wx + Math.sin(s * 0.9 - tSec * flowSpd) * 6;
+              if (s === 0) ctx.moveTo(nx, ny); else ctx.lineTo(nx, ny);
+            }
+            ctx.stroke();
+          }
+        }
+      } else {
+        card(ccx - 120, cabY + cabH / 2 - 22, 240, 44, 10, '#3D161A', COL.RED, 1.5);
+        txt('AIR SYSTEM OFF', ccx, cabY + cabH / 2 - 8, 16, '#FCA5A5', '700', 'center');
+      }
+
+      txt('DRIVER ZONE', rx + 18, cabY + 22, 12, COL.CYAN, '700');
+      txt(`${veh.drvTemp}°F`, rx + 18, cabY + 42, 34, hvacOn ? tempColor(veh.drvTemp) : COL.MUTED, '700', 'left', true);
+      txt(`Outside: ${veh.extTemp}°F`, rx + 18, cabY + 88, 11, COL.MUTED, '600', 'left', true);
+      txt(veh.recirc ? 'Intake: Recirc' : 'Intake: Fresh Air', rx + 18, cabY + 108, 11, veh.recirc ? COL.BLUE : COL.GREEN, '600', 'left', true);
+
+      txt('PASSENGER ZONE', rx + innerW - 18, cabY + 22, 12, COL.AMBER, '700', 'right');
+      txt(`${veh.pasTemp}°F`, rx + innerW - 18, cabY + 42, 34, hvacOn ? tempColor(veh.pasTemp) : COL.MUTED, '700', 'right', true);
+      txt(veh.sync ? 'Dual Sync: ON' : 'Independent Zones', rx + innerW - 18, cabY + 88, 11, veh.sync ? COL.BLUE : COL.MUTED, '600', 'right', true);
+      txt(veh.ac ? 'A/C Compressor: ON' : 'A/C Compressor: OFF', rx + innerW - 18, cabY + 108, 11, veh.ac ? COL.CYAN : COL.MUTED, '600', 'right', true);
+
+      const mY = cabY + cabH + 14, mH = 196, halfW = Math.floor((innerW - p) / 2), px2 = rx + halfW + p;
+      card(rx, mY, halfW, mH, 12, COL.CARD_DARK, COL.BORDER_HI);
+      txt('DRIVER TEMPERATURE & COMFORT', rx + 16, mY + 12, 13, COL.CYAN, '700');
+      btn(rx + 16, mY + 38, 68, 60, '-', false, COL.BLUE, 28, () => { veh.drvTemp = Math.max(60, veh.drvTemp - 1); if (veh.sync) veh.pasTemp = veh.drvTemp; });
+      txt(`${veh.drvTemp}°`, rx + halfW / 2, mY + 42, 48, hvacOn ? COL.TEXT : COL.MUTED, '700', 'center', true);
+      btn(rx + halfW - 84, mY + 38, 68, 60, '+', false, COL.CRIMSON, 28, () => { veh.drvTemp = Math.min(85, veh.drvTemp + 1); if (veh.sync) veh.pasTemp = veh.drvTemp; });
+      const sbw = Math.floor((halfW - 48) / 3);
+      drawSeatBtn(rx + 16, mY + 114, sbw, 68, 'Seat Heat', veh.drvHeat, COL.CRIMSON, () => { veh.drvHeat = cyc3(veh.drvHeat); if (veh.drvHeat) veh.drvVent = 0; });
+      drawSeatBtn(rx + 24 + sbw, mY + 114, sbw, 68, 'Seat Vent', veh.drvVent, COL.CYAN, () => { veh.drvVent = cyc3(veh.drvVent); if (veh.drvVent) veh.drvHeat = 0; });
+      const wx2 = rx + 32 + sbw * 2, wy2 = mY + 114;
+      card(wx2, wy2, sbw, 68, 9, veh.wheelHeat ? '#3D161A' : COL.CARD_HI, veh.wheelHeat ? COL.CRIMSON : COL.BORDER);
+      ctx.beginPath(); ctx.arc(wx2 + sbw / 2, wy2 + 24, 9, 0, Math.PI * 2); ctx.strokeStyle = veh.wheelHeat ? COL.CRIMSON : COL.TEXT; ctx.lineWidth = 2.2; ctx.stroke();
+      txt('Wheel', wx2 + sbw / 2, wy2 + 40, 11, veh.wheelHeat ? '#FFFFFF' : COL.MUTED, '700', 'center');
+      card(wx2 + sbw / 2 - 14, wy2 + 56, 28, 5, 2, veh.wheelHeat ? COL.CRIMSON : '#263142', null);
+      addHit(wx2, wy2, sbw, 68, () => { veh.wheelHeat = !veh.wheelHeat; });
+
+      card(px2, mY, halfW, mH, 12, COL.CARD_DARK, COL.BORDER_HI);
+      txt('PASSENGER TEMPERATURE & COMFORT', px2 + 16, mY + 12, 13, COL.AMBER, '700');
+      btn(px2 + 16, mY + 38, 68, 60, '-', false, COL.BLUE, 28, () => { veh.pasTemp = Math.max(60, veh.pasTemp - 1); veh.sync = false; });
+      txt(`${veh.pasTemp}°`, px2 + halfW / 2, mY + 42, 48, hvacOn ? COL.TEXT : COL.MUTED, '700', 'center', true);
+      btn(px2 + halfW - 84, mY + 38, 68, 60, '+', false, COL.CRIMSON, 28, () => { veh.pasTemp = Math.min(85, veh.pasTemp + 1); veh.sync = false; });
+      const pbw = Math.floor((halfW - 40) / 2);
+      drawSeatBtn(px2 + 16, mY + 114, pbw, 68, 'Seat Heat', veh.pasHeat, COL.CRIMSON, () => { veh.pasHeat = cyc3(veh.pasHeat); if (veh.pasHeat) veh.pasVent = 0; });
+      drawSeatBtn(px2 + 24 + pbw, mY + 114, pbw, 68, 'Seat Vent', veh.pasVent, COL.CYAN, () => { veh.pasVent = cyc3(veh.pasVent); if (veh.pasVent) veh.pasHeat = 0; });
+
+      const bY = mY + mH + 14, bH = (y + h - 14) - bY;
+      const vnames = ['Face', 'Bi-Lvl', 'Floor', 'Flr+Def'];
+      card(rx, bY, innerW, bH, 12, COL.CARD_DARK, COL.BORDER_HI);
+      txt('BLOWER & AIRFLOW COMMAND', rx + 16, bY + 12, 13, hvacOn ? COL.MUTED : COL.RED, '700');
+      txt(!hvacOn ? 'SYSTEM OFF' : (veh.auto ? `AUTO • SPEED ${veh.fan}/7` : `MANUAL • SPEED ${veh.fan}/7 • ${vnames[veh.ventMode]}`),
+          rx + innerW - 16, bY + 12, 13, !hvacOn ? COL.RED : (veh.auto ? COL.GREEN : COL.CYAN), '700', 'right', true);
+
+      const ry1 = bY + 42, rh1 = 76;
+      card(rx + 16, ry1, 84, rh1, 10, hvacOn ? '#0B2419' : '#3D161A', hvacOn ? COL.GREEN : COL.RED);
+      drawPowerIcon(rx + 58, ry1 + 28, hvacOn ? COL.GREEN : '#FCA5A5');
+      txt(hvacOn ? 'ON' : 'OFF', rx + 58, ry1 + 52, 11, hvacOn ? COL.GREEN : '#FCA5A5', '700', 'center');
+      addHit(rx + 16, ry1, 84, rh1, () => {
+        if (veh.fan > 0) { veh.lastFan = veh.fan; veh.fan = 0; veh.auto = false; }
+        else { veh.fan = Math.max(1, veh.lastFan || 4); }
+      });
+      btn(rx + 110, ry1, 58, rh1, '-', false, COL.CYAN, 28, () => { veh.fan = Math.max(0, veh.fan - 1); if (veh.fan > 0) veh.lastFan = veh.fan; veh.auto = false; });
+      const trX = rx + 178, trW = innerW - 262;
+      card(trX, ry1, trW, rh1, 10, '#070B11', hvacOn ? '#263548' : '#1E293B');
+      const bgap = 8, bwS = Math.floor((trW - 16 - 48) / 7), bxS = trX + Math.floor((trW - (7 * bwS + 48)) / 2);
+      const fcol = veh.auto ? COL.GREEN : COL.CYAN;
+      for (let i = 0; i < 7; i++) {
+        const sh = 14 + i * 4, sx = bxS + i * (bwS + bgap), lit = i < veh.fan;
+        card(sx, ry1 + rh1 - 8 - sh, bwS, sh, 4, lit ? fcol : '#1E293B', null);
+        txt(String(i + 1), sx + bwS / 2, ry1 + 8, 11, lit ? COL.TEXT : COL.MUTED, '700', 'center', true);
+        addHit(sx - 3, ry1, bwS + bgap, rh1, () => { veh.fan = i + 1; veh.lastFan = i + 1; veh.auto = false; });
+      }
+      btn(rx + innerW - 74, ry1, 58, rh1, '+', false, COL.CYAN, 28, () => { veh.fan = Math.min(7, veh.fan + 1); veh.lastFan = veh.fan; veh.auto = false; });
+
+      const ry2 = ry1 + rh1 + 16, rh2 = 54, aw = Math.floor((innerW - 32 - 30) / 4);
+      for (let m = 0; m < 4; m++) {
+        const ax2 = rx + 16 + m * (aw + 10), sel = hvacOn && veh.ventMode === m;
+        card(ax2, ry2, aw, rh2, 10, sel ? '#0C2A3D' : COL.CARD_HI, sel ? COL.CYAN : COL.BORDER);
+        drawAirflowGlyph(ax2 + 24, ry2 + 19, m, sel ? COL.CYAN : (hvacOn ? '#94A3B8' : '#475569'));
+        txt(vnames[m], ax2 + 52, ry2 + 19, 14, sel ? '#FFFFFF' : (hvacOn ? COL.TEXT : '#64748B'), '700');
+        addHit(ax2, ry2, aw, rh2, () => { veh.ventMode = m; if (veh.fan === 0) veh.fan = Math.max(1, veh.lastFan || 4); veh.auto = false; });
+      }
+      const ry3 = ry2 + rh2 + 16, rh3 = 52, mw = Math.floor((innerW - 32 - 40) / 6);
+      const mods = [
+        ['Auto', hvacOn && veh.auto, COL.GREEN, () => { if (!hvacOn) { veh.fan = Math.max(1, veh.lastFan || 4); veh.auto = true; } else veh.auto = !veh.auto; }],
+        ['A/C', hvacOn && veh.ac, COL.CYAN, () => { veh.ac = !veh.ac; }],
+        ['Sync', veh.sync, COL.BLUE, () => { veh.sync = !veh.sync; if (veh.sync) veh.pasTemp = veh.drvTemp; }],
+        ['Recirc', hvacOn && veh.recirc, COL.BLUE, () => { veh.recirc = !veh.recirc; }],
+        ['Fr Def', veh.defF, COL.AMBER, () => { veh.defF = !veh.defF; if (veh.defF && veh.fan === 0) veh.fan = Math.max(4, veh.lastFan || 5); }],
+        ['Rr Def', veh.defR, COL.AMBER, () => { veh.defR = !veh.defR; }],
+      ];
+      mods.forEach(([lbl, on, col, fn], i) => btn(rx + 16 + i * (mw + 8), ry3, mw, rh3, lbl, on, col, 13, fn));
+    };
+
+    if (ds.climateExpanded) {
+      drawClimateFull(pad, curY, fullW, availBot - curY);
+    } else {
+      if (ds.telemExpanded) {
+        drawTelemFull(pad, curY, fullW, workH);
+      } else if (ds.mediaExpanded) {
+        drawMediaFull(pad, curY, fullW, workH);
+      } else if (ds.modCamera && ds.camExpanded) {
+        const ch = Math.min(474, workH);
+        drawCamCard(pad, curY, fullW, ch); curY += ch + pad;
+        const rem = availBot - (ds.modClimate ? climH + pad : 0) - curY;
+        if (ds.modTelem && rem >= 180) { drawTelemCard(pad, curY, fullW, 224); curY += 234; }
+      } else if (ds.modNav && ds.navExpanded) {
+        drawNavCard(pad, curY, fullW, workH);
+      } else {
+        const isSpecHero = ds.profile === 'TOW' || ds.profile === 'OFFRD';
+        const hasHero = isSpecHero || ds.modNav;
+        const hasMidRight = isSpecHero ? ds.modNav : ds.modMedia;
+        const hasMid = ds.modCamera || hasMidRight;
+        const midH = hasMid ? 240 : 0;
+        const telH = ds.modTelem ? 224 : 0;
+        let rows = 0, fixed = 0;
+        if (hasHero) rows++;
+        if (hasMid) { fixed += midH; rows++; }
+        if (ds.modTelem) { fixed += telH; rows++; }
+        const gaps = rows > 1 ? (rows - 1) * pad : 0;
+        const heroH = hasHero ? (workH - fixed - gaps) : 0;
+
+        if (hasHero && heroH > 100) {
+          if (ds.profile === 'TOW') drawTowHero(pad, curY, fullW, heroH);
+          else if (ds.profile === 'OFFRD') drawOffRoadHero(pad, curY, fullW, heroH);
+          else drawNavCard(pad, curY, fullW, heroH);
+          curY += heroH + pad;
+        }
+        if (hasMid) {
+          if (ds.modCamera && hasMidRight) {
+            drawCamCard(pad, curY, 364, midH);
+            if (isSpecHero) drawMiniMapCard(pad + 374, curY, fullW - 374, midH);
+            else drawMediaCard(pad + 374, curY, fullW - 374, midH);
+          } else if (ds.modCamera) {
+            drawCamCard(pad + (fullW - 420) / 2, curY, 420, midH);
+          } else if (hasMidRight) {
+            if (isSpecHero) drawMiniMapCard(pad, curY, fullW, midH);
+            else drawMediaCard(pad, curY, fullW, midH);
+          }
+          curY += midH + pad;
+        }
+        if (ds.modTelem) { drawTelemCard(pad, curY, fullW, telH); }
+      }
+
+      if (ds.modClimate) drawClimateCard(pad, availBot - climH, fullW, climH);
     }
 
-    if (ds.modClimate) drawClimateCard(pad, availBot - climH, fullW, climH);
+    /* Unified 1.0s Eased Top Pop-In Modal Overlay + 80% Dimmed Background Scrim */
+    if (ds.modalKind !== 0 && ds.modalT > 0.005) {
+      const invT = 1 - ds.modalT;
+      const ease = 1 - invT * invT * invT; /* silky easeOutCubic over 1.0s */
+      ctx.fillStyle = `rgba(4, 7, 12, ${(0.80 * ease).toFixed(3)})`;
+      ctx.fillRect(0, 48, W, H - 48);
+
+      ds.hits = [];
+      const slideDist = ds.modalKind <= 2 ? 620 : 520;
+      const yOff = Math.round(-slideDist * (1 - ease));
+
+      ctx.save();
+      ctx.beginPath(); ctx.rect(0, 48, W, H - 48); ctx.clip();
+      ctx.globalAlpha = Math.min(1, 0.25 + 0.75 * ease);
+      if (ds.modalKind === 1) drawAutoCamModal(tSec, yOff, true, 0);
+      else if (ds.modalKind === 2) drawAutoCamModal(tSec, yOff, false, ds.modalLastBlinker);
+      else if (ds.modalKind === 3) drawSearchModal(yOff);
+      else if (ds.modalKind === 4) drawEditModal(yOff);
+      else if (ds.modalKind === 5) drawGraphsModal(yOff);
+      else if (ds.modalKind === 6) drawObdModal(tSec, yOff);
+      ctx.restore();
+    }
+
+    /* Draw Top Status Bar last so modals smoothly emerge out from beneath it! */
+    drawTopBar();
 
     if (performance.now() < ds.toastUntil && ds.toast) {
       card(120, 62, 560, 44, 12, '#0B2419', COL.GREEN, 1.5);
