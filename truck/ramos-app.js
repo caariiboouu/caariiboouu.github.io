@@ -493,11 +493,27 @@
     dvrEnabled: true, blindspotAutopop: true, autocamDismissed: false, autocamHitch: false,
     camExpanded: false, navExpanded: false, camAngle: 0,
     navTopo: true, navZoom: 2, mediaPlaying: true, mediaIdx: 0, mediaVol: 22,
-    swcMap: [0, 1, 2, 3, 4],
+    audioTarget: 0, audioCalibrating: false, audioCalStart: 0, audioRoadEq: true,
+    audioEqDb: new Float32Array(10),
     toast: '', toastUntil: 0,
     fps: 60, renderMs: 4.0,
     hits: [],
   };
+
+  function solveAudioEq() {
+    const rawCab = [-4.2, -1.5, 4.4, 2.1, -1.2, -0.6, 1.0, 3.6, 0.4, -2.2];
+    const targets = [
+      [3.2, 2.6, 1.0, 0.0, 0.0, 0.0, 0.5, 0.8, 0.4, 0.0],   /* Harman Truck */
+      [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],   /* Reference Flat */
+      [1.0, 0.5, -0.5, 0.0, 1.2, 2.4, 2.6, 1.2, 0.4, 0.0],  /* Vocal Clarity */
+      [5.0, 4.2, 1.8, 0.0, -0.4, 0.0, 0.4, 0.5, 0.2, 0.0],  /* Deep Sub */
+    ];
+    const t = targets[ds.audioTarget & 3];
+    for (let i = 0; i < 10; i++) {
+      ds.audioEqDb[i] = Math.max(-6.0, Math.min(6.0, t[i] - rawCab[i]));
+    }
+  }
+  solveAudioEq();
 
   function showToast(msg, ms = 2500) {
     ds.toast = msg; ds.toastUntil = performance.now() + ms;
@@ -567,6 +583,19 @@
     ctx.font = `${weight} ${size}px ${mono ? 'ui-monospace, SFMono-Regular, Menlo, monospace' : 'system-ui, -apple-system, sans-serif'}`;
     ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = 'top';
     ctx.fillText(text, x, y);
+  }
+  function fitText(text, maxW, size, weight = '600', mono = false) {
+    const s = String(text || '');
+    ctx.font = `${weight} ${size}px ${mono ? 'ui-monospace, SFMono-Regular, Menlo, monospace' : 'system-ui, -apple-system, sans-serif'}`;
+    if (ctx.measureText(s).width <= maxW) return s;
+    const ell = '…';
+    let lo = 0, hi = s.length;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (ctx.measureText(s.slice(0, mid) + ell).width <= maxW) lo = mid;
+      else hi = mid - 1;
+    }
+    return s.slice(0, lo).trimEnd() + ell;
   }
   function addHit(x, y, w, h, fn) { ds.hits.push({ x, y, w, h, fn }); }
   function btn(x, y, w, h, label, active, accent, fpx, fn) {
@@ -788,14 +817,15 @@
         for (let i = 0; i < arr.length && boxes.length < 8; i += 2) {
           const ei = arr[i], off = nav.edgeNameOff[ei];
           if (!off || usedNames.has(off) || nav.edgeDist[ei] < 25) continue;
-          const nm = navStr(off);
-          if (!nm || nm.length > 26) continue;
+          const nmRaw = navStr(off);
+          if (!nmRaw) continue;
+          const nm = fitText(nmRaw, 132, 11, '600');
           const na = nav.edgeNa[ei], nb = nav.edgeNb[ei];
           const lx = (w2sX(nav.nodeX[na], nav.nodeY[na]) + w2sX(nav.nodeX[nb], nav.nodeY[nb])) * 0.5;
           const ly = (w2sY(nav.nodeX[na], nav.nodeY[na]) + w2sY(nav.nodeX[nb], nav.nodeY[nb])) * 0.5;
-          if (lx < mx + 70 || lx > mx + mw - 120 || ly < my + 84 || ly > my + mh - 66) continue;
+          if (lx < mx + 80 || lx > mx + mw - 120 || ly < my + 84 || ly > my + mh - 66) continue;
           ctx.font = '600 11px system-ui, sans-serif';
-          const tw = ctx.measureText(nm).width + 12;
+          const tw = ctx.measureText(nm).width + 14;
           if (fits(lx - tw / 2, ly - 10, tw, 18)) {
             usedNames.add(off);
             card(lx - tw / 2, ly - 9, tw, 18, 5, isHwy ? '#2E1D0C' : '#0D1522', isHwy ? '#B46A22' : '#2B3B52');
@@ -838,15 +868,18 @@
         const banW = mw > 520 ? 454 : mw - 16;
         card(mx + 10, my + 10, banW, 58, 12, '#0B2419', COL.GREEN);
         drawTurnIcon(mx + 34, my + 39, m.kind, COL.GREEN);
-        txt(`${m.distStr}  •  ${m.street}`, mx + 64, my + 15, 19, COL.TEXT, '700');
-        txt(`${m.verb} ${m.street}`, mx + 64, my + 40, 12, '#86EFAC', '500');
+        txt(fitText(`${m.distStr}  •  ${m.street}`, banW - 76, 19, '700'), mx + 64, my + 15, 19, COL.TEXT, '700');
+        txt(fitText(`${m.verb} ${m.street}`, banW - 76, 12, '500'), mx + 64, my + 40, 12, '#86EFAC', '500');
 
         if (mw > 560) {
           const remM = Math.max(0, nav.routeTotalM - nav.traveledM);
           const remMin = Math.floor((remM / ((veh.speed > 15 ? veh.speed : 28) * 0.44704)) / 60) + 1;
-          card(mx + mw - 220, my + 10, 210, 58, 12, '#0B1018', COL.BORDER_HI);
-          txt(`${remMin} min  (${(remM / 1609.34).toFixed(1)} mi)`, mx + mw - 208, my + 15, 15, COL.TEXT, '700');
-          txt(`To: ${nav.destName}`, mx + mw - 208, my + 39, 12, COL.CYAN, '500');
+          const etaW = 216, etaX = mx + mw - etaW - 10;
+          card(etaX, my + 10, etaW, 58, 12, '#0B1018', COL.BORDER_HI);
+          txt(fitText(`${remMin} min  •  ${(remM / 1609.34).toFixed(1)} mi`, etaW - 20, 15, '700'),
+              etaX + etaW / 2, my + 16, 15, COL.TEXT, '700', 'center');
+          txt(fitText(`To: ${nav.destName}`, etaW - 20, 12, '500'),
+              etaX + etaW / 2, my + 39, 12, COL.CYAN, '500', 'center');
         }
       } else {
         /* Uncluttered Driving Mode Overview HUD (No Turn-by-Turn Nagging!) */
@@ -855,7 +888,7 @@
         const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
         const cdir = dirs[Math.floor((deg + 22.5) / 45) & 7];
         card(mx + 10, my + 10, 316, 46, 10, 'rgba(11,16,24,0.88)', COL.BORDER_HI);
-        txt(nav.curStreet || 'Oklahoma City', mx + 22, my + 15, 15, COL.TEXT, '700');
+        txt(fitText(nav.curStreet || 'Oklahoma City', 292, 15, '700'), mx + 22, my + 15, 15, COL.TEXT, '700');
         txt(`DRIVING MODE  •  ${cdir} ${String(deg).padStart(3, '0')}°  •  ${nav.mode3d ? '3D' : '2D'}`, mx + 22, my + 35, 11, COL.CYAN, '600', 'left', true);
 
         if (mw > 540) {
@@ -1006,18 +1039,18 @@
     txt(String(veh.speed), 90, 72, 52, pal.hi, '700', 'left', true);
     txt('MPH', 176, 98, 14, pal.mid, '700');
     txt(`${veh.rpm} RPM  •  4WD ${veh.drivetrain}`, 28, 154, 13, pal.mid, '600', 'left', true);
-    txt(`LIMIT ${nav.curSpeedLimit} MPH • ${nav.curStreet.slice(0, 16)}`, 28, 182, 11, pal.mid, '600', 'left', true);
+    txt(fitText(`LIMIT ${nav.curSpeedLimit} MPH • ${nav.curStreet}`, 206, 11, '600', true), 28, 182, 11, pal.mid, '600', 'left', true);
 
     const m = nextManeuver();
     card(260, 60, 524, 154, 12, null, pal.mid, 1.2);
     card(276, 80, 56, 76, 10, null, pal.dim, 1.2);
     drawTurnIcon(304, 118, m.kind, pal.hi);
     txt(m.distStr, 348, 82, 24, pal.hi, '700');
-    txt(m.street, 348, 116, 18, pal.hi, '700');
+    txt(fitText(m.street, 420, 18, '700'), 348, 116, 18, pal.hi, '700');
     ctx.fillStyle = pal.dim; ctx.fillRect(276, 170, 492, 1);
     const remM = Math.max(0, nav.routeTotalM - nav.traveledM);
     const rmin = Math.floor((remM / 12.5) / 60) + 1;
-    txt(`ETA ${rmin} min (${(remM / 1609.34).toFixed(1)} mi)  •  Dest: ${nav.destName}`, 280, 182, 13, pal.mid, '600', 'left', true);
+    txt(fitText(`ETA ${rmin} min (${(remM / 1609.34).toFixed(1)} mi)  •  Dest: ${nav.destName}`, 484, 13, '600', true), 280, 182, 13, pal.mid, '600', 'left', true);
 
     /* Wireframe OSM Map */
     card(16, 228, 768, 724, 12, null, pal.dim, 1.2);
@@ -1188,18 +1221,18 @@
     ctx.fillStyle = '#060A10'; ctx.fillRect(0, 48, W, H - 48);
     const mx = 52, my = 96, mw = 696, mh = 910;
     card(mx, my, mw, mh, 18, '#101723', COL.CYAN, 1.5);
-    txt('RamOS Settings & Controls', mx + 26, my + 20, 22, COL.TEXT, '700');
+    txt('RamOS Settings & Audio', mx + 26, my + 20, 22, COL.TEXT, '700');
     btn(mx + mw - 278, my + 16, 118, 34, 'Layout', ds.editTab === 0, COL.CYAN, 13, () => { ds.editTab = 0; });
-    btn(mx + mw - 152, my + 16, 128, 34, 'Wheel & Wi-Fi', ds.editTab === 1, COL.CYAN, 13, () => { ds.editTab = 1; });
+    btn(mx + mw - 152, my + 16, 128, 34, 'Audio & Wi-Fi', ds.editTab === 1, COL.CYAN, 13, () => { ds.editTab = 1; });
 
     if (ds.editTab === 0) {
       txt('Enable only the modules you want — layout reflows automatically', mx + 26, my + 52, 13, COL.MUTED, '500');
       const items = [
         ['Always-On Camera', '16:9 Rear / Hitch / Cargo / 360 live view', 'modCamera'],
         ['Turn-Signal Blind Spot', 'Auto-pop 16:9 Blind-Spot modal on Left/Right blink', 'blindspotAutopop'],
-        ['Vector Navigation', 'Hero 60 FPS offline OKC OSM map, A* & search', 'modNav'],
-        ['Truck Telemetry', 'Trans temp, oil PSI, 4-corner TPMS, horizon', 'modTelem'],
-        ['Media & Radio', 'BT / FM / SiriusXM / USB FLAC + volume', 'modMedia'],
+        ['Vector Navigation', 'Hero 60 FPS 3D Driving Map, Topo & offline A*', 'modNav'],
+        ['Truck Telemetry', '5-min live sparklines, TPMS, Pitch/Roll & OBD-II', 'modTelem'],
+        ['Media & Radio', 'BT AVRCP 1.6 Album Art, FM HD1, SXM & USB FLAC', 'modMedia'],
         ['Dual-Zone Climate', 'HVAC temps, fan, seat heat & seat vent', 'modClimate'],
         ['Dashcam DVR Loop', 'Continuous camera recording + Clip lock', 'dvrEnabled'],
       ];
@@ -1219,36 +1252,74 @@
         ds.modCamera = ds.modMedia = false; ds.modNav = ds.modTelem = ds.modClimate = true; ds.editModal = false;
       });
     } else {
-      txt('Remap 2019 Ram 1500 CAN-IHS Steering-Wheel buttons + Home Wi-Fi sync', mx + 26, my + 52, 13, COL.MUTED, '500');
-      const sy = my + 86;
-      txt('Steering-Wheel Button Remapping (Tap Action to Cycle)', mx + 26, sy, 15, COL.CYAN, '700');
-      const swcRows = [
-        ['VR Voice Button (Short Press)', 'Left thumbpad voice key — quick press'],
-        ['VR Voice Button (Long Press)', 'Left thumbpad voice key — hold 0.6s'],
-        ['Phone Answer/End (Long Press)', 'Left thumbpad phone key — hold 0.6s'],
-        ['Back-Left Center / Source (Long)', 'Rear-of-wheel audio source button — hold'],
-        ['Back-Right Center / Mute (Long)', 'Rear-of-wheel volume mute button — hold'],
-      ];
-      swcRows.forEach(([nm, desc], i) => {
-        const iy = sy + 28 + i * 76;
-        card(mx + 24, iy, mw - 48, 66, 11, COL.CARD_DARK, COL.BORDER_HI);
-        txt(nm, mx + 40, iy + 13, 15, COL.TEXT, '700');
-        txt(desc, mx + 40, iy + 37, 12, COL.MUTED, '500');
-        card(mx + mw - 198, iy + 12, 158, 42, 9, COL.CARD_HI, COL.CYAN);
-        txt(SWC_ACTIONS[ds.swcMap[i]], mx + mw - 119, iy + 26, 13, COL.CYAN, '700', 'center');
-        addHit(mx + mw - 198, iy + 12, 158, 42, () => {
-          ds.swcMap[i] = (ds.swcMap[i] + 1) % SWC_ACTIONS.length;
-        });
+      txt('Cabin-Mic Acoustic Auto-EQ (TI C66x DSP + Overhead Mic) & Home Wi-Fi', mx + 26, my + 52, 13, COL.MUTED, '500');
+      const ay = my + 84;
+      let calProg = 0;
+      if (ds.audioCalibrating) {
+        calProg = (performance.now() - ds.audioCalStart) / 4000;
+        if (calProg >= 1) { ds.audioCalibrating = false; solveAudioEq(); calProg = 1; showToast('Cabin Mic Auto-EQ Locked (10-Band DSP)'); }
+      }
+      card(mx + 24, ay, mw - 48, 466, 14, COL.CARD_DARK, ds.audioCalibrating ? COL.AMBER : COL.CYAN);
+      txt('Cabin-Mic Stereo Auto-EQ', mx + 42, ay + 16, 16, COL.CYAN, '700');
+      if (ds.audioCalibrating) {
+        const hz = Math.round(32 * Math.pow(500, calProg));
+        txt(`MIC LISTENING  •  Sweep ${hz} Hz (${Math.round(calProg * 100)}%)...`, mx + 42, ay + 40, 12, COL.AMBER, '700', 'left', true);
+      } else {
+        txt('Overhead mic measures cab resonance & solves 10-band DSP correction', mx + 42, ay + 40, 12, COL.MUTED, '500');
+      }
+      btn(mx + mw - 216, ay + 14, 174, 42, ds.audioCalibrating ? 'Listening...' : 'Run Mic Auto-Tune', true,
+          ds.audioCalibrating ? COL.AMBER : COL.CYAN, 13, () => { ds.audioCalibrating = true; ds.audioCalStart = performance.now(); });
+
+      /* 10-Band Acoustic Visualizer */
+      const gx = mx + 42, gy = ay + 74, gw = mw - 84, gh = 204, midY = gy + gh / 2;
+      card(gx, gy, gw, gh, 10, '#070B11', '#1E293B');
+      ctx.fillStyle = '#263548'; ctx.fillRect(gx + 10, midY, gw - 20, 1);
+      txt('+6dB', gx + 8, gy + 6, 10, COL.MUTED, '600', 'left', true);
+      txt(' 0dB', gx + 8, midY - 12, 10, COL.MUTED, '600', 'left', true);
+      txt('-6dB', gx + 8, gy + gh - 18, 10, COL.MUTED, '600', 'left', true);
+
+      const flbl = ['32', '64', '125', '250', '500', '1k', '2k', '4k', '8k', '16k'];
+      const slotW = (gw - 54) / 10;
+      for (let i = 0; i < 10; i++) {
+        const bx = gx + 44 + i * slotW;
+        let db = ds.audioEqDb[i];
+        if (ds.audioCalibrating) {
+          const dist = Math.abs(i / 9 - calProg);
+          db = dist < 0.16 ? (4.5 * (1 - dist / 0.16)) : (db * 0.35);
+        }
+        const bh = Math.max(3, (Math.abs(db) / 6.5) * (gh / 2 - 22));
+        const by = db >= 0 ? midY - bh : midY;
+        const bcol = ds.audioCalibrating ? COL.AMBER : (db >= 0 ? COL.CYAN : COL.GREEN);
+        card(bx + 8, by, slotW - 16, bh, 4, bcol, null);
+        txt(flbl[i], bx + slotW / 2, gy + gh - 16, 10, COL.MUTED, '600', 'center', true);
+        txt(`${db >= 0 ? '+' : ''}${db.toFixed(1)}`, bx + slotW / 2, db >= 0 ? by - 13 : by + bh + 2, 9, bcol, '700', 'center', true);
+      }
+
+      const ty = ay + 294;
+      txt('Target Sound Curve (Auto-Recalculates 10-Band EQ)', mx + 42, ty, 12, COL.MUTED, '600');
+      const tnames = ['Harman Truck', 'Flat Ref', 'Vocal Clarity', 'Deep Sub'];
+      const tw = (mw - 84 - 24) / 4;
+      tnames.forEach((tn, i) => {
+        const tx = mx + 42 + i * (tw + 8);
+        btn(tx, ty + 22, tw, 40, tn, ds.audioTarget === i, COL.CYAN, 12, () => { ds.audioTarget = i; solveAudioEq(); });
       });
-      const wy = sy + 28 + 5 * 76 + 18;
+
+      const ry = ay + 374;
+      card(mx + 42, ry, mw - 84, 74, 10, '#09111B', ds.audioRoadEq ? COL.GREEN : COL.BORDER);
+      txt('Live Road-Noise Mic Compensation', mx + 58, ry + 12, 14, COL.TEXT, '700');
+      const dba = 56 + Math.floor(veh.speed / 5);
+      const boost = ds.audioRoadEq ? (veh.speed * 0.045) : 0;
+      txt(`Cabin Mic: ${dba} dBA  •  Dynamic Low/Vocal Boost: +${boost.toFixed(1)} dB`, mx + 58, ry + 36, 12, ds.audioRoadEq ? COL.GREEN : COL.MUTED, '600', 'left', true);
+      btn(mx + mw - 156, ry + 17, 100, 40, ds.audioRoadEq ? 'Active' : 'Off', ds.audioRoadEq, COL.GREEN, 13, () => { ds.audioRoadEq = !ds.audioRoadEq; });
+
+      const wy = ay + 482;
       txt('Home Wi-Fi & Driveway Auto-Sync (VP4R QCA WCNSS)', mx + 26, wy, 15, COL.GREEN, '700');
-      card(mx + 24, wy + 28, mw - 48, 156, 12, COL.CARD_DARK, COL.GREEN);
-      ctx.beginPath(); ctx.arc(mx + 46, wy + 56, 6, 0, Math.PI * 2); ctx.fillStyle = COL.GREEN; ctx.fill();
-      txt('Home Wi-Fi Connected  •  Driveway Mode', mx + 62, wy + 47, 16, COL.TEXT, '700');
-      txt('Auto-pulls incremental Geofabrik US OSM state deltas when parked at home', mx + 42, wy + 76, 13, COL.MUTED, '500');
-      txt(`Oklahoma OKC loaded (${nav.shardKb} KB)  •  VP4R /navi_map: 17.6 GB (Full 50-State Ready)`, mx + 42, wy + 100, 12, COL.CYAN, '600', 'left', true);
-      txt('Also backs up locked Dashcam DVR clips & OBD-II trip logs to home LAN', mx + 42, wy + 126, 12, '#86EFAC', '500');
-      btn(mx + mw - 186, wy + 42, 144, 42, 'Sync Maps Now', true, COL.GREEN, 13, () => showToast('Home Wi-Fi Sync: Oklahoma + US OSM Shards Up To Date'));
+      card(mx + 24, wy + 26, mw - 48, 136, 12, COL.CARD_DARK, COL.GREEN);
+      ctx.beginPath(); ctx.arc(mx + 46, wy + 52, 6, 0, Math.PI * 2); ctx.fillStyle = COL.GREEN; ctx.fill();
+      txt('Home Wi-Fi Connected  •  Driveway Mode', mx + 62, wy + 42, 15, COL.TEXT, '700');
+      txt('Auto-pulls incremental Geofabrik US OSM state deltas when parked at home', mx + 42, wy + 72, 12, COL.MUTED, '500');
+      txt(`Oklahoma OKC loaded (${nav.shardKb} KB)  •  VP4R /navi_map: 17.6 GB (Full 50-State Ready)`, mx + 42, wy + 96, 12, COL.CYAN, '600', 'left', true);
+      btn(mx + mw - 186, wy + 38, 144, 42, 'Sync Maps Now', true, COL.GREEN, 13, () => showToast('Home Wi-Fi Sync: Oklahoma + US OSM Shards Up To Date'));
     }
     btn(mx + (mw - 220) / 2, my + mh - 68, 220, 48, 'Done', true, COL.BLUE, 18, () => { ds.editModal = false; });
   }
@@ -1691,12 +1762,15 @@
       statusLog.textContent = veh.blinker === 1 ? 'CAN-IHS Left Turn Signal ON' : (veh.blinker === 2 ? 'CAN-IHS Right Turn Signal ON' : 'Turn Signal Cancelled');
     };
   });
-  document.querySelectorAll('[data-swc]').forEach(b => {
-    b.onclick = () => fireSwc(parseInt(b.dataset.swc, 10));
-  });
-  document.getElementById('btnOpenRemap').onclick = () => {
+  document.getElementById('btnOpenAudio').onclick = () => {
     wakeNormal(); ds.profile = 'MASTER'; ds.editModal = true; ds.editTab = 1;
-    ds.obdModal = ds.searchModal = false;
+    ds.obdModal = ds.searchModal = ds.graphsModal = false;
+  };
+  document.getElementById('btnRunSweep').onclick = () => {
+    wakeNormal(); ds.profile = 'MASTER'; ds.editModal = true; ds.editTab = 1;
+    ds.obdModal = ds.searchModal = ds.graphsModal = false;
+    ds.audioCalibrating = true; ds.audioCalStart = performance.now();
+    statusLog.textContent = 'Cabin Mic Auto-EQ -> Running 4s 32Hz-16kHz acoustic sweep...';
   };
   document.getElementById('btnDtcOn').onclick = () => {
     veh.dtcs = [
