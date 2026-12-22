@@ -432,15 +432,62 @@
 
   const SWC_ACTIONS = ['Offline Search', '12" Mirror', 'Stealth Night', 'Save DVR Clip', 'Rear/Hitch Cam', 'OBD-II Read'];
   const TRACKS = [
-    { t: 'Midnight City', a: 'M83 • iPhone 16 Pro (AAC)', src: 'BT Audio', col: COL.PURPLE },
-    { t: '96.9 KOMA Classic', a: 'Oklahoma City FM HD-1', src: 'FM Radio', col: COL.BLUE },
-    { t: 'Ch 40 Liquid Metal', a: 'SiriusXM Satellite', src: 'SiriusXM', col: COL.AMBER },
-    { t: 'Highway Star (FLAC)', a: 'USB Drive • 24-bit/96kHz', src: 'USB FLAC', col: COL.GREEN },
+    { t: 'Midnight City', a: 'M83 • iPhone (BIP Art)', src: 'BT Audio', col: '#EC4899', bg: '#1E1136', sub: '#8B5CF6' },
+    { t: 'The Chain', a: 'Fleetwood Mac • HD1', src: 'FM Radio', col: '#38BDF8', bg: '#1A1E2E', sub: '#6366F1' },
+    { t: 'Free Fallin\'', a: 'Tom Petty • Ch 25', src: 'SiriusXM', col: '#F59E0B', bg: '#2B1610', sub: '#EF4444' },
+    { t: 'Highway Tune', a: 'Greta Van Fleet • FLAC', src: 'USB FLAC', col: '#22C55E', bg: '#102924', sub: '#14B8A6' },
   ];
+
+  /* 300-sample (5:00 @ 1 Hz) rolling telemetry history ring buffer */
+  const HIST_N = 300;
+  const hist = {
+    speed: new Float32Array(HIST_N), rpm: new Float32Array(HIST_N),
+    trans: new Float32Array(HIST_N), coolant: new Float32Array(HIST_N),
+    oil: new Float32Array(HIST_N), batt: new Float32Array(HIST_N),
+    head: 0, count: HIST_N, lastSec: -1,
+  };
+  for (let i = 0; i < HIST_N; i++) {
+    const t = i / HIST_N;
+    const spd = Math.max(15, 44 + 16 * Math.sin(t * 7.5) + 6 * Math.cos(t * 17));
+    hist.speed[i] = spd;
+    hist.rpm[i] = 1350 + spd * 11 + 220 * Math.sin(t * 11);
+    hist.trans[i] = 172 + 11 * t + 3 * Math.sin(t * 6);
+    hist.coolant[i] = 191 + 5 * Math.sin(t * 5 + 0.8);
+    hist.oil[i] = 38 + (spd / 60) * 10 + 2.5 * Math.cos(t * 13);
+    hist.batt[i] = 14.25 + 0.12 * Math.sin(t * 9);
+  }
+  function sampleHistory(tSec) {
+    const sec = Math.floor(tSec);
+    if (sec === hist.lastSec) return;
+    hist.lastSec = sec;
+    const i = hist.head;
+    hist.speed[i] = veh.speed; hist.rpm[i] = veh.rpm;
+    hist.trans[i] = veh.trans; hist.coolant[i] = veh.coolant;
+    hist.oil[i] = veh.oilPsi;  hist.batt[i] = veh.batt;
+    hist.head = (i + 1) % HIST_N;
+  }
+  function histMinMax(arr) {
+    let lo = Infinity, hi = -Infinity;
+    for (let i = 0; i < HIST_N; i++) { if (arr[i] < lo) lo = arr[i]; if (arr[i] > hi) hi = arr[i]; }
+    return [lo, hi];
+  }
+  function drawSparkline(arr, minV, maxV, x, y, w, h, col, lw = 2) {
+    const span = Math.max(0.001, maxV - minV);
+    ctx.beginPath(); ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.lineJoin = 'round';
+    const start = hist.head;
+    for (let i = 0; i < HIST_N; i += 2) {
+      const v = arr[(start + i) % HIST_N];
+      const f = Math.max(0, Math.min(1, (v - minV) / span));
+      const px = x + (i / (HIST_N - 1)) * w;
+      const py = y + h - f * h;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  }
 
   const ds = {
     profile: 'MASTER', dispMode: 'NORMAL', stealthColor: 0, backlight: 100,
-    editModal: false, editTab: 0, obdModal: false, searchModal: false,
+    editModal: false, editTab: 0, obdModal: false, graphsModal: false, searchModal: false,
     searchQuery: '', searchResults: [],
     modCamera: true, modNav: true, modTelem: true, modMedia: true, modClimate: true,
     dvrEnabled: true, blindspotAutopop: true, autocamDismissed: false, autocamHitch: false,
@@ -1273,6 +1320,60 @@
         mx + mw / 2, my + mh - 50, 12, COL.MUTED, '500', 'center');
   }
 
+  function drawGraphsModal() {
+    ctx.fillStyle = '#060A10'; ctx.fillRect(0, 48, W, H - 48);
+    const mx = 28, my = 72, mw = 744, mh = 1152;
+    card(mx, my, mw, mh, 18, '#0F1622', COL.CYAN, 1.5);
+    txt('5-Minute Live Telemetry Graphs', mx + 24, my + 18, 22, COL.TEXT, '700');
+    txt('300-second rolling history (1 Hz CAN-IHS / OBD-II ring buffer) • Spot thermal & pressure trends early', mx + 24, my + 48, 12, COL.MUTED, '500');
+    btn(mx + mw - 102, my + 18, 78, 36, 'Close', true, COL.BLUE, 14, () => { ds.graphsModal = false; });
+
+    const drawChart = (y, title, l1, c1, a1, min1, max1, v1, l2, c2, a2, min2, max2, v2, warn1) => {
+      const cx = mx + 20, cw = mw - 40, ch = 326;
+      card(cx, y, cw, ch, 14, COL.CARD_DARK, COL.BORDER_HI);
+      txt(title, cx + 16, y + 12, 16, COL.TEXT, '700');
+      card(cx + 16, y + 38, 10, 10, 3, c1, null);
+      txt(`${l1}: ${v1}`, cx + 32, y + 36, 12, c1, '700', 'left', true);
+      card(cx + 286, y + 38, 10, 10, 3, c2, null);
+      txt(`${l2}: ${v2}`, cx + 302, y + 36, 12, c2, '700', 'left', true);
+
+      const gx = cx + 16, gy = y + 60, gw = cw - 32, gh = ch - 88;
+      card(gx, gy, gw, gh, 8, '#070B11', '#1B2638');
+      ctx.fillStyle = '#131D2B';
+      for (let r = 1; r <= 3; r++) ctx.fillRect(gx + 1, gy + (gh * r) / 4, gw - 2, 1);
+      for (let m = 1; m <= 4; m++) ctx.fillRect(gx + (gw * m) / 5, gy + 1, 1, gh - 2);
+      if (warn1 > min1 && warn1 < max1) {
+        const wy = gy + gh - ((warn1 - min1) / (max1 - min1)) * gh;
+        ctx.strokeStyle = '#991B1B'; ctx.lineWidth = 1.2; ctx.setLineDash([5, 5]);
+        ctx.beginPath(); ctx.moveTo(gx + 4, wy); ctx.lineTo(gx + gw - 4, wy); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      drawSparkline(a1, min1, max1, gx + 4, gy + 6, gw - 8, gh - 12, c1, 2.2);
+      drawSparkline(a2, min2, max2, gx + 4, gy + 6, gw - 8, gh - 12, c2, 2.2);
+      ['-5m', '-4m', '-3m', '-2m', '-1m', 'NOW'].forEach((tl, i) => {
+        const tx = gx + (gw * i) / 5;
+        txt(tl, i === 5 ? gx + gw : tx, gy + gh + 6, 10, i === 5 ? COL.CYAN : COL.MUTED, '600', i === 5 ? 'right' : 'left', true);
+      });
+    };
+
+    const [, spHi] = histMinMax(hist.speed), [, rpmHi] = histMinMax(hist.rpm);
+    drawChart(my + 82, 'Speed & Powertrain RPM',
+      'Speed', COL.CYAN, hist.speed, 0, 95, `${veh.speed} MPH (peak ${Math.round(spHi)})`,
+      'RPM', COL.AMBER, hist.rpm, 500, 5500, `${veh.rpm} RPM (peak ${Math.round(rpmHi)})`, 0);
+
+    const [, trHi] = histMinMax(hist.trans), [, clHi] = histMinMax(hist.coolant);
+    drawChart(my + 426, 'Thermal Trends (Towing Watch • 210°F Warn)',
+      'Trans', COL.GREEN, hist.trans, 140, 235, `${veh.trans}°F (max ${Math.round(trHi)}°F)`,
+      'Coolant', COL.BLUE, hist.coolant, 140, 235, `${veh.coolant}°F (max ${Math.round(clHi)}°F)`, 210);
+
+    const [oilLo] = histMinMax(hist.oil), [batLo] = histMinMax(hist.batt);
+    drawChart(my + 770, 'Oil Pressure & Charging System Voltage',
+      'Oil PSI', COL.CYAN, hist.oil, 10, 75, `${veh.oilPsi} PSI (min ${Math.round(oilLo)})`,
+      'Battery', COL.GREEN, hist.batt, 11.5, 15.2, `${veh.batt.toFixed(1)}V (min ${batLo.toFixed(1)}V)`, 20);
+
+    txt('2019 Ram 1500 Live Ring Buffer  •  Tap Close to return to Master Dashboard', mx + mw / 2, my + mh - 32, 11, COL.MUTED, '600', 'center', true);
+  }
+
   /* ---------- Master Dashboard Composite Render (800x1280) ---------- */
   function render(tSec) {
     ds.hits = [];
@@ -1310,6 +1411,7 @@
     if (wantRev || wantBs) { drawAutoCamModal(tSec); return; }
     if (ds.searchModal) { drawSearchModal(); return; }
     if (ds.editModal) { drawEditModal(); return; }
+    if (ds.graphsModal) { drawGraphsModal(); return; }
     if (ds.obdModal) { drawObdModal(tSec); return; }
 
     /* Dynamic Auto-Reflow Layout */
@@ -1364,18 +1466,29 @@
     };
 
     const drawMediaCard = (x, y, w, h) => {
-      card(x, y, w, h, 14, COL.CARD, COL.BORDER);
       const tr = TRACKS[ds.mediaIdx];
-      btn(x + 14, y + 12, 86, 26, tr.src, true, tr.col, 12, () => { ds.mediaIdx = (ds.mediaIdx + 1) % TRACKS.length; });
-      /* Live animated EQ bars */
+      card(x, y, w, h, 14, COL.CARD, COL.BORDER);
+      /* 72x72 AVRCP 1.6 BIP / iAP2 Album Cover Art Thumbnail + Dynamic Accent Glow */
+      const ax = x + 14, ay = y + 12, asz = 72;
+      card(ax, ay, asz, asz, 10, tr.bg, tr.col, 1.5);
+      const acx = ax + asz / 2, acy = ay + asz / 2;
+      ctx.beginPath(); ctx.arc(acx, acy - 3, 22, 0, Math.PI * 2); ctx.fillStyle = tr.col; ctx.fill();
+      ctx.beginPath(); ctx.arc(acx, acy - 3, 11, 0, Math.PI * 2); ctx.fillStyle = tr.bg; ctx.fill();
+      ctx.beginPath(); ctx.arc(acx, acy - 3, 22, 0, Math.PI * 2); ctx.strokeStyle = '#FFFFFFCC'; ctx.lineWidth = 1.4; ctx.stroke();
+      ctx.fillStyle = tr.sub; ctx.fillRect(ax + 7, acy + 8, asz - 14, 3);
+      ctx.fillStyle = tr.col; ctx.fillRect(ax + 12, acy + 15, asz - 24, 2);
+
+      const tx = ax + 84;
+      btn(tx, y + 12, 84, 24, tr.src, true, tr.col, 11, () => { ds.mediaIdx = (ds.mediaIdx + 1) % TRACKS.length; });
+      /* Live animated EQ bars tinted to album cover accent */
       for (let i = 0; i < 6; i++) {
-        const bh = ds.mediaPlaying ? (6 + Math.abs(Math.sin(tSec * 4.5 + i * 1.1)) * 18) : 4;
-        ctx.fillStyle = i % 2 === 0 ? COL.CRIMSON : COL.CYAN;
-        ctx.fillRect(x + w - 82 + i * 11, y + 34 - bh, 6, bh);
+        const bh = ds.mediaPlaying ? (6 + Math.abs(Math.sin(tSec * 4.5 + i * 1.1)) * 16) : 4;
+        ctx.fillStyle = i % 2 === 0 ? tr.col : COL.CYAN;
+        ctx.fillRect(x + w - 76 + i * 10, y + 34 - bh, 6, bh);
       }
-      txt(tr.t, x + 14, y + 48, 20, COL.TEXT, '700');
-      txt(tr.a, x + 14, y + 74, 13, COL.MUTED, '500');
-      bar(x + 14, y + 96, w - 28, 6, (tSec * 0.04) % 1, COL.CYAN, '#1E293B');
+      txt(tr.t, tx, y + 42, 18, COL.TEXT, '700');
+      txt(tr.a, tx, y + 66, 12, COL.MUTED, '500');
+      bar(x + 14, y + 94, w - 28, 6, (tSec * 0.04) % 1, tr.col, '#1E293B');
 
       const bw = Math.floor((w - 44) / 3);
       btn(x + 14, y + 112, bw, 46, '◀◀', false, COL.BORDER_HI, 16, () => { ds.mediaIdx = (ds.mediaIdx + 3) % 4; });
@@ -1393,7 +1506,8 @@
     const drawTelemCard = (x, y, w, h) => {
       card(x, y, w, h, 14, COL.CARD, COL.BORDER);
       txt('2019 Ram 1500 Telemetry', x + 14, y + 11, 15, COL.TEXT, '700');
-      txt(`4WD ${veh.drivetrain}  •  Trailer Gain ${veh.trlGain.toFixed(1)}`, x + w - 14, y + 13, 12, COL.CYAN, '600', 'right', true);
+      txt(`4WD ${veh.drivetrain}  •  Gain ${veh.trlGain.toFixed(1)}`, x + w - 108, y + 13, 12, COL.CYAN, '600', 'right', true);
+      btn(x + w - 98, y + 6, 86, 24, '5m Graphs', ds.graphsModal, COL.CYAN, 11, () => { ds.graphsModal = true; });
 
       const cy = y + 36, lx = x + 12;
       card(lx, cy, 56, 66, 10, COL.CARD_DARK, COL.CRIMSON, 1.5);
@@ -1412,16 +1526,18 @@
       addHit(lx, cy + 130, 204, 34, () => { ds.obdModal = true; });
 
       const mx = lx + 216, cw = 158, ch = 84;
-      const drawStat = (sx, sy, lbl, val, frac, col) => {
+      const drawStat = (sx, sy, lbl, val, arr, minV, maxV, col) => {
         card(sx, sy, cw, ch, 10, COL.CARD_DARK, COL.BORDER);
-        txt(lbl, sx + 12, sy + 9, 12, COL.MUTED, '600');
-        txt(val, sx + 12, sy + 28, 25, col, '700', 'left', true);
-        bar(sx + 12, sy + ch - 14, cw - 24, 6, frac, col, '#1E293B');
+        txt(lbl, sx + 12, sy + 7, 11, COL.MUTED, '600');
+        txt('5m', sx + cw - 10, sy + 7, 10, COL.MUTED, '600', 'right', true);
+        txt(val, sx + 12, sy + 22, 23, col, '700', 'left', true);
+        drawSparkline(arr, minV, maxV, sx + 10, sy + ch - 26, cw - 20, 20, col, 1.8);
+        addHit(sx, sy, cw, ch, () => { ds.graphsModal = true; });
       };
-      drawStat(mx, cy, 'Trans Temp', `${veh.trans}°F`, (veh.trans - 100) / 140, COL.GREEN);
-      drawStat(mx + cw + 10, cy, 'Oil Pressure', `${veh.oilPsi} PSI`, veh.oilPsi / 80, COL.CYAN);
-      drawStat(mx, cy + ch + 8, 'Coolant', `${veh.coolant}°F`, (veh.coolant - 100) / 150, COL.BLUE);
-      drawStat(mx + cw + 10, cy + ch + 8, 'Battery', `${veh.batt.toFixed(1)}V`, (veh.batt - 11) / 4, COL.GREEN);
+      drawStat(mx, cy, 'Trans Temp', `${veh.trans}°F`, hist.trans, 155, 220, COL.GREEN);
+      drawStat(mx + cw + 10, cy, 'Oil Pressure', `${veh.oilPsi} PSI`, hist.oil, 15, 65, COL.CYAN);
+      drawStat(mx, cy + ch + 8, 'Coolant', `${veh.coolant}°F`, hist.coolant, 170, 230, COL.BLUE);
+      drawStat(mx + cw + 10, cy + ch + 8, 'Battery', `${veh.batt.toFixed(1)}V`, hist.batt, 12.0, 15.0, COL.GREEN);
 
       const rx = mx + cw * 2 + 20, rw = x + w - rx - 12;
       card(rx, cy, rw, ch, 10, COL.CARD_DARK, COL.BORDER);
@@ -1614,6 +1730,7 @@
     veh.pitch = Math.round(1 + 2 * Math.sin(tSec * 0.25));
     veh.roll = Math.round(2 * Math.cos(tSec * 0.28));
 
+    sampleHistory(tSec);
     navTick(dt, veh.speed, ds.navZoom, ds.navTopo);
 
     const r0 = performance.now();
