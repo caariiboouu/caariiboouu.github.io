@@ -459,27 +459,41 @@
   /* 300-sample (5:00 @ 1 Hz) rolling telemetry history ring buffer */
   const HIST_N = 300;
   const hist = {
-    speed: new Float32Array(HIST_N), rpm: new Float32Array(HIST_N),
+    mpg: new Float32Array(HIST_N), load: new Float32Array(HIST_N),
     trans: new Float32Array(HIST_N), coolant: new Float32Array(HIST_N),
     oil: new Float32Array(HIST_N), batt: new Float32Array(HIST_N),
     head: 0, count: HIST_N, lastSec: -1,
   };
   for (let i = 0; i < HIST_N; i++) {
     const t = i / HIST_N;
-    const spd = Math.max(15, 44 + 16 * Math.sin(t * 7.5) + 6 * Math.cos(t * 17));
-    hist.speed[i] = spd;
-    hist.rpm[i] = 1350 + spd * 11 + 220 * Math.sin(t * 11);
+    const mpg = Math.max(8.5, Math.min(27.0, 17.8 + 4.8 * Math.sin(t * 7.2) + 2.4 * Math.cos(t * 15)));
+    const spd = 54 + 6 * Math.sin(t * 7.2);
+    hist.mpg[i] = mpg;
+    hist.load[i] = Math.max(12, Math.min(92, 36 - (mpg - 17.5) * 1.9));
     hist.trans[i] = 172 + 11 * t + 3 * Math.sin(t * 6);
     hist.coolant[i] = 191 + 5 * Math.sin(t * 5 + 0.8);
     hist.oil[i] = 38 + (spd / 60) * 10 + 2.5 * Math.cos(t * 13);
     hist.batt[i] = 14.25 + 0.12 * Math.sin(t * 9);
+  }
+  function calcInstMpg(tSec) {
+    if (veh.speed <= 2) return 0;
+    const load = 34 + 8 * Math.sin(tSec * 0.45);
+    const base = (veh.towHaul ? 11.8 : 18.6) - (load - 34) * 0.18;
+    return Math.max(6.5, Math.min(28.5, base));
+  }
+  function histAvg(arr) {
+    let s = 0;
+    for (let i = 0; i < HIST_N; i++) s += arr[i];
+    return s / HIST_N;
   }
   function sampleHistory(tSec) {
     const sec = Math.floor(tSec);
     if (sec === hist.lastSec) return;
     hist.lastSec = sec;
     const i = hist.head;
-    hist.speed[i] = veh.speed; hist.rpm[i] = veh.rpm;
+    const mpg = calcInstMpg(tSec);
+    hist.mpg[i] = mpg;
+    hist.load[i] = Math.round(34 + 8 * Math.sin(tSec * 0.45));
     hist.trans[i] = veh.trans; hist.coolant[i] = veh.coolant;
     hist.oil[i] = veh.oilPsi;  hist.batt[i] = veh.batt;
     hist.head = (i + 1) % HIST_N;
@@ -1479,10 +1493,13 @@
       });
     };
 
-    const [, spHi] = histMinMax(hist.speed), [, rpmHi] = histMinMax(hist.rpm);
-    drawChart(my + 82, 'Speed & Powertrain RPM',
-      'Speed', COL.CYAN, hist.speed, 0, 95, `${veh.speed} MPH (peak ${Math.round(spHi)})`,
-      'RPM', COL.AMBER, hist.rpm, 500, 5500, `${veh.rpm} RPM (peak ${Math.round(rpmHi)})`, 0);
+    const curMpg = calcInstMpg(performance.now() / 1000);
+    const avgMpg = histAvg(hist.mpg);
+    const [, ldHi] = histMinMax(hist.load);
+    const curLd = Math.round(34 + 8 * Math.sin((performance.now() / 1000) * 0.45));
+    drawChart(my + 82, 'Fuel Economy & Engine Load (5-Min Rolling)',
+      'MPG', COL.GREEN, hist.mpg, 6, 30, `${curMpg.toFixed(1)} MPG (avg ${avgMpg.toFixed(1)})`,
+      'Load', COL.AMBER, hist.load, 0, 100, `${curLd}% (peak ${Math.round(ldHi)}%)`, avgMpg);
 
     const [, trHi] = histMinMax(hist.trans), [, clHi] = histMinMax(hist.coolant);
     drawChart(my + 426, 'Thermal Trends (Towing Watch • 210°F Warn)',
@@ -1726,20 +1743,34 @@
       btn(x + w - 98, y + 6, 86, 24, '5m Graphs', ds.graphsModal, COL.CYAN, 11, () => { ds.graphsModal = true; });
 
       const cy = y + 36, lx = x + 12;
-      card(lx, cy, 56, 66, 10, COL.CARD_DARK, COL.CRIMSON, 1.5);
-      txt(veh.gear, lx + 28, cy + 14, 36, COL.TEXT, '700', 'center', true);
-      txt(String(veh.speed), lx + 68, cy + 2, 40, COL.TEXT, '700', 'left', true);
-      txt('MPH', lx + 134, cy + 20, 14, COL.MUTED, '700');
-      txt(`${veh.rpm} RPM`, lx + 68, cy + 46, 14, COL.CYAN, '600', 'left', true);
-      bar(lx, cy + 74, 204, 10, veh.rpm / 6000, veh.rpm > 4800 ? COL.RED : COL.CYAN, '#1E293B');
-      txt('0     1.5k    3k     4.5k    6k', lx, cy + 89, 10, COL.MUTED, '500', 'left', true);
-      txt(`Tow/Haul: ${veh.towHaul ? 'Active' : 'Off'}`, lx, cy + 108, 12, veh.towHaul ? COL.AMBER : COL.MUTED, '600');
+      const instMpg = calcInstMpg(tSec);
+      const avgMpg = histAvg(hist.mpg);
+      const gph = instMpg > 1 ? (veh.speed / instMpg) : 0.75;
+      const curLoad = Math.round(34 + 8 * Math.sin(tSec * 0.45));
+      const ecoMds = instMpg >= avgMpg && curLoad < 42 && !veh.towHaul;
+      const mpgCol = ecoMds ? COL.GREEN : (instMpg < 13 ? COL.AMBER : COL.CYAN);
+
+      card(lx, cy, 204, 124, 10, COL.CARD_DARK, ecoMds ? COL.GREEN : COL.BORDER_HI);
+      txt('Fuel Efficiency', lx + 10, cy + 7, 11, COL.MUTED, '600');
+      card(lx + 124, cy + 5, 70, 18, 5, ecoMds ? '#0B2419' : '#1E293B', ecoMds ? COL.GREEN : COL.BORDER);
+      txt(ecoMds ? 'ECO 4-CYL' : 'HEMI V8', lx + 159, cy + 9, 9.5, ecoMds ? COL.GREEN : COL.MUTED, '700', 'center', true);
+
+      txt(instMpg.toFixed(1), lx + 10, cy + 23, 30, mpgCol, '700', 'left', true);
+      txt('MPG', lx + 92, cy + 36, 12, COL.MUTED, '700');
+      txt(`Avg ${avgMpg.toFixed(1)}`, lx + 194, cy + 26, 11, COL.TEXT, '600', 'right', true);
+      txt(`${gph.toFixed(1)} gph`, lx + 194, cy + 42, 10, COL.MUTED, '600', 'right', true);
+
+      ctx.fillStyle = '#1E293B'; ctx.fillRect(lx + 10, cy + 78, 184, 1);
+      drawSparkline(hist.mpg, 8, 28, lx + 10, cy + 60, 184, 36, mpgCol, 2);
+      txt('Range: 312 mi', lx + 10, cy + 103, 10, COL.CYAN, '600', 'left', true);
+      txt(`Load ${curLoad}%`, lx + 194, cy + 103, 10, COL.MUTED, '600', 'right', true);
+      addHit(lx, cy, 204, 124, () => { ds.graphsModal = true; });
 
       const hasD = veh.dtcs.length > 0;
-      card(lx, cy + 130, 204, 34, 8, hasD ? '#3D161A' : '#0B2419', hasD ? COL.RED : COL.GREEN);
-      txt(`OBD-II: ${veh.dtcs.length} Faults`, lx + 12, cy + 140, 13, hasD ? '#FCA5A5' : '#86EFAC', '700');
-      txt(hasD ? 'Inspect' : 'Read', lx + 194, cy + 141, 11, hasD ? COL.AMBER : COL.MUTED, '600', 'right');
-      addHit(lx, cy + 130, 204, 34, () => { ds.obdModal = true; });
+      card(lx, cy + 132, 204, 34, 8, hasD ? '#3D161A' : '#0B2419', hasD ? COL.RED : COL.GREEN);
+      txt(`OBD-II: ${veh.dtcs.length} Faults`, lx + 12, cy + 142, 13, hasD ? '#FCA5A5' : '#86EFAC', '700');
+      txt(hasD ? 'Inspect' : 'Read', lx + 194, cy + 143, 11, hasD ? COL.AMBER : COL.MUTED, '600', 'right');
+      addHit(lx, cy + 132, 204, 34, () => { ds.obdModal = true; });
 
       const mx = lx + 216, cw = 158, ch = 84;
       const drawStat = (sx, sy, lbl, val, arr, minV, maxV, col) => {
