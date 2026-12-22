@@ -35,13 +35,23 @@
     gScore: null, prevNode: null, prevEdge: null, visitGen: null, astarGen: 1,
 
     /* Active route & truck pose */
+    guidanceActive: false, /* Default = clean Driving Cruise Overview (no nagging TBT!) */
     destPoiIdx: 0, destName: 'Oklahoma City', destX: 0, destY: 0, hasDest: false,
     routeEdges: [], routeRev: [], routeTotalM: 0, lastRouteMs: 0,
     maneuvers: [], curStep: 0, curSegM: 0, traveledM: 0,
     vehX: 0, vehY: 0, vehHeading: Math.PI / 2, camHeading: Math.PI / 2,
-    headingUp: true, curSpeedLimit: 25, curStreet: 'Northwest 7th Street',
+    camPpm: 0.48, camTilt: 1.0, mode3d: true,
+    headingUp: true, curSpeedLimit: 25, curElevFt: 1205, curGradePct: 0.4,
+    curStreet: 'Northwest 7th Street',
     shardKb: 0,
   };
+
+  function terrainElevFt(wx, wy) {
+    return 1205
+      + 34 * Math.sin(wx * 0.00055 + 0.4) * Math.cos(wy * 0.00048 - 0.3)
+      + 18 * Math.sin((wx * 0.0009 - wy * 0.00075) + 1.1)
+      +  9 * Math.cos(wx * 0.0016 + wy * 0.0014);
+  }
 
   const textDec = new TextDecoder('utf-8');
   function navStr(off) {
@@ -162,7 +172,10 @@
     nav.loaded = true;
 
     mapBadge.textContent = `OKC OSM • ${nav.edgeCount.toLocaleString()} ROADS`;
-    if (nav.pois.length > 0) selectDestination(0, false);
+    if (nav.pois.length > 0) {
+      selectDestination(0, false);
+      nav.guidanceActive = false; /* Start in clean Driving Mode overview! */
+    }
   }
 
   function computeRoute(startN, goalN, preferTopo) {
@@ -308,6 +321,7 @@
     nav.destPoiIdx = p;
     nav.destName = nav.pois[p].name;
     nav.destX = nav.pois[p].x; nav.destY = nav.pois[p].y; nav.hasDest = true;
+    nav.guidanceActive = true;
     computeRoute(fromN, nav.pois[p].nodeId, preferTopo);
   }
 
@@ -315,6 +329,7 @@
     if (!nav.loaded) return;
     nav.destName = label;
     nav.destX = nav.nodeX[nid]; nav.destY = nav.nodeY[nid]; nav.hasDest = true;
+    nav.guidanceActive = true;
     computeRoute(currentNode(), nid, preferTopo);
   }
 
@@ -350,8 +365,21 @@
     return out;
   }
 
-  function navTick(dt, speedMph, preferTopo) {
-    if (!nav.loaded || nav.routeEdges.length === 0) return;
+  function navTick(dt, speedMph, targetZoom, preferTopo) {
+    if (!nav.loaded) return;
+
+    /* Smooth exponential easing on zoom level + subtle speed-adaptive cruise zoom */
+    const ppmLut = [0.22, 0.26, 0.48, 0.86, 1.42];
+    const zi = Math.max(1, Math.min(4, targetZoom));
+    const spdScale = (!nav.guidanceActive && speedMph > 45) ? 0.88 : 1.0;
+    const tgtPpm = ppmLut[zi] * spdScale;
+    nav.camPpm += (tgtPpm - nav.camPpm) * (1 - Math.exp(-dt * 8.5));
+
+    /* Smooth exponential easing on 2D (0.0) <-> 3D Tilted Driving Perspective (1.0) */
+    const tgtTilt = nav.mode3d ? 1.0 : 0.0;
+    nav.camTilt += (tgtTilt - nav.camTilt) * (1 - Math.exp(-dt * 7.5));
+
+    if (nav.routeEdges.length === 0) return;
     const mps = (speedMph > 5 ? speedMph : 22) * 0.44704;
     const stepM = mps * dt;
     nav.curSegM += stepM;
@@ -363,7 +391,9 @@
       nav.curStep++;
     }
     if (nav.curStep >= nav.routeEdges.length) {
+      const wasG = nav.guidanceActive;
       selectDestination(nav.destPoiIdx + 1, preferTopo);
+      nav.guidanceActive = wasG;
       return;
     }
     const ei = nav.routeEdges[nav.curStep], rev = nav.routeRev[nav.curStep];
@@ -377,6 +407,11 @@
     nav.curSpeedLimit = nav.edgeSpd[ei];
     const st = navStr(nav.edgeNameOff[ei]);
     if (st) nav.curStreet = st;
+
+    const e0 = terrainElevFt(nav.vehX, nav.vehY);
+    const e1 = terrainElevFt(nav.vehX + Math.cos(nav.vehHeading) * 60, nav.vehY + Math.sin(nav.vehHeading) * 60);
+    nav.curElevFt = e0;
+    nav.curGradePct = ((e1 - e0) / (60 * 3.28084)) * 100;
 
     const targetH = nav.headingUp ? nav.vehHeading : Math.PI / 2;
     const diff = wrapPi(targetH - nav.camHeading);
@@ -410,7 +445,7 @@
     modCamera: true, modNav: true, modTelem: true, modMedia: true, modClimate: true,
     dvrEnabled: true, blindspotAutopop: true, autocamDismissed: false, autocamHitch: false,
     camExpanded: false, navExpanded: false, camAngle: 0,
-    navTopo: false, navZoom: 2, mediaPlaying: true, mediaIdx: 0, mediaVol: 22,
+    navTopo: true, navZoom: 2, mediaPlaying: true, mediaIdx: 0, mediaVol: 22,
     swcMap: [0, 1, 2, 3, 4],
     toast: '', toastUntil: 0,
     fps: 60, renderMs: 4.0,
@@ -427,7 +462,7 @@
     ds.editModal = false; ds.obdModal = false; ds.searchModal = false;
     if (p === 'MASTER') {
       ds.modCamera = ds.modNav = ds.modTelem = ds.modMedia = ds.modClimate = true;
-      ds.camAngle = 0; ds.navTopo = false;
+      ds.camAngle = 0; ds.navTopo = true;
     } else if (p === 'TOW') {
       ds.modCamera = ds.modNav = ds.modTelem = ds.modClimate = true;
       ds.modMedia = false; ds.camAngle = 1; ds.navTopo = false;
@@ -518,17 +553,72 @@
       ctx.restore(); return;
     }
 
-    const ppm = [0.25, 0.28, 0.52, 0.90, 1.45][ds.navZoom];
+    const ppm = nav.camPpm;
+    const tilt = stealthPalette ? 0 : nav.camTilt;
     const ax = mx + mw * 0.50;
-    const ay = my + mh * (nav.headingUp ? 0.68 : 0.52);
+    const ay = my + mh * (nav.headingUp ? (0.68 + 0.05 * tilt) : 0.52);
     const rot = Math.PI / 2 - nav.camHeading;
     const ca = Math.cos(rot), sa = Math.sin(rot);
-    const w2sX = (wx, wy) => ax + ((wx - nav.vehX) * ca - (wy - nav.vehY) * sa) * ppm;
-    const w2sY = (wx, wy) => ay - ((wx - nav.vehX) * sa + (wy - nav.vehY) * ca) * ppm;
+    const pDiv = mh * 1.15;
+    const w2s = (wx, wy) => {
+      const dx = wx - nav.vehX, dy = wy - nav.vehY;
+      const rx = dx * ca - dy * sa, ry = dx * sa + dy * ca;
+      const fx = rx * ppm, fy = ry * ppm;
+      if (tilt > 0.005) {
+        const zp = Math.max(0.22, 1.0 + (fy / pDiv) * (0.85 * tilt));
+        return [ax + fx / zp, ay - (fy * (1.0 - 0.34 * tilt)) / zp];
+      }
+      return [ax + fx, ay - fy];
+    };
+    const w2sX = (wx, wy) => w2s(wx, wy)[0];
+    const w2sY = (wx, wy) => w2s(wx, wy)[1];
 
-    const viewR = (Math.hypot(mw, mh) * 0.56) / ppm;
+    const viewR = (Math.hypot(mw, mh) * (0.56 + 0.32 * tilt)) / ppm;
     const wMinX = nav.vehX - viewR, wMaxX = nav.vehX + viewR;
     const wMinY = nav.vehY - viewR, wMaxY = nav.vehY + viewR;
+
+    /* 0. Topographical 20ft Elevation Contours (marching-squares segments projected in 2D/3D!) */
+    if (!stealthPalette && ds.navTopo) {
+      const step = 140;
+      const cols = 18, rows = 16;
+      const xb = Math.floor((nav.vehX - cols * step * 0.5) / step) * step;
+      const yb = Math.floor((nav.vehY - rows * step * 0.5) / step) * step;
+      ctx.lineWidth = 1.1;
+      for (const majorBand of [false, true]) {
+        ctx.beginPath();
+        ctx.strokeStyle = majorBand ? 'rgba(74, 222, 128, 0.28)' : 'rgba(52, 211, 153, 0.13)';
+        for (let r = 0; r < rows; r++) {
+          const wy0 = yb + r * step, wy1 = wy0 + step;
+          for (let c = 0; c < cols; c++) {
+            const wx0 = xb + c * step, wx1 = wx0 + step;
+            const e00 = terrainElevFt(wx0, wy0), e10 = terrainElevFt(wx1, wy0);
+            const e01 = terrainElevFt(wx0, wy1), e11 = terrainElevFt(wx1, wy1);
+            const b00 = Math.floor(e00 / 20), b10 = Math.floor(e10 / 20);
+            const b01 = Math.floor(e01 / 20), b11 = Math.floor(e11 / 20);
+            const bMax = Math.max(b00, b10, b01, b11), bMin = Math.min(b00, b10, b01, b11);
+            if (bMax === bMin) continue;
+            const lvl = bMax * 20;
+            const isMajor = (lvl % 40 === 0);
+            if (isMajor !== majorBand) continue;
+            const pts = [];
+            const lerpPt = (xa, ya, ea, xb2, yb2, eb) => {
+              if ((ea < lvl) !== (eb < lvl)) {
+                const t = (lvl - ea) / (eb - ea);
+                pts.push(w2s(xa + (xb2 - xa) * t, ya + (yb2 - ya) * t));
+              }
+            };
+            lerpPt(wx0, wy0, e00, wx1, wy0, e10);
+            lerpPt(wx1, wy0, e10, wx1, wy1, e11);
+            lerpPt(wx1, wy1, e11, wx0, wy1, e01);
+            lerpPt(wx0, wy1, e01, wx0, wy0, e00);
+            if (pts.length >= 2) {
+              ctx.moveTo(pts[0][0], pts[0][1]); ctx.lineTo(pts[1][0], pts[1][1]);
+            }
+          }
+        }
+        ctx.stroke();
+      }
+    }
 
     /* 1. Parks & Water Polygons (normal mode only — zero fills in Stealth!) */
     if (!stealthPalette) {
@@ -600,8 +690,8 @@
       strokeBatch(hwy, '#D9822B', ds.navZoom >= 3 ? 5 : 3.5);
     }
 
-    /* 3. Active A* Route Polyline */
-    if (nav.routeEdges.length > 0) {
+    /* 3. Active A* Route Polyline (ONLY when guidanceActive == true!) */
+    if (nav.guidanceActive && nav.routeEdges.length > 0) {
       const drawRoutePath = () => {
         ctx.beginPath();
         for (let i = nav.curStep; i < nav.routeEdges.length; i++) {
@@ -632,7 +722,7 @@
         }
         boxes.push({ x, y, w, h }); return true;
       };
-      if (nav.hasDest) {
+      if (nav.guidanceActive && nav.hasDest) {
         const dx = w2sX(nav.destX, nav.destY), dy = w2sY(nav.destX, nav.destY);
         if (dx > mx + 20 && dx < mx + mw - 20 && dy > my + 76 && dy < my + mh - 40) {
           ctx.beginPath(); ctx.arc(dx, dy, 9, 0, Math.PI * 2);
@@ -686,27 +776,55 @@
     }
     ctx.restore();
 
-    /* 6. Turn-by-Turn Banner, ETA & Speed Limit (normal mode) */
-    if (!stealthPalette) {
-      const m = nextManeuver();
-      const banW = mw > 520 ? 454 : mw - 16;
-      card(mx + 10, my + 10, banW, 58, 12, '#0B2419', COL.GREEN);
-      drawTurnIcon(mx + 34, my + 39, m.kind, COL.GREEN);
-      txt(`${m.distStr}  •  ${m.street}`, mx + 64, my + 15, 19, COL.TEXT, '700');
-      txt(`${m.verb} ${m.street}`, mx + 64, my + 40, 12, '#86EFAC', '500');
+    /* Subtle 3D Horizon Atmospheric Haze at top of viewport when tilted */
+    if (!stealthPalette && tilt > 0.2) {
+      const hazeH = Math.round(mh * 0.16 * tilt);
+      const hg = ctx.createLinearGradient(0, my, 0, my + hazeH);
+      hg.addColorStop(0, bg); hg.addColorStop(1, 'rgba(11,18,29,0)');
+      ctx.fillStyle = hg; ctx.fillRect(mx, my, mw, hazeH);
+    }
 
-      if (mw > 560) {
-        const remM = Math.max(0, nav.routeTotalM - nav.traveledM);
-        const remMin = Math.floor((remM / ((veh.speed > 15 ? veh.speed : 28) * 0.44704)) / 60) + 1;
-        card(mx + mw - 220, my + 10, 210, 58, 12, '#0B1018', COL.BORDER_HI);
-        txt(`${remMin} min  (${(remM / 1609.34).toFixed(1)} mi)`, mx + mw - 208, my + 15, 15, COL.TEXT, '700');
-        txt(`To: ${nav.destName}`, mx + mw - 208, my + 39, 12, COL.CYAN, '500');
+    /* 6. Clean Driving Cruise HUD vs Active Turn-by-Turn Guidance Banner */
+    if (!stealthPalette) {
+      if (nav.guidanceActive) {
+        const m = nextManeuver();
+        const banW = mw > 520 ? 454 : mw - 16;
+        card(mx + 10, my + 10, banW, 58, 12, '#0B2419', COL.GREEN);
+        drawTurnIcon(mx + 34, my + 39, m.kind, COL.GREEN);
+        txt(`${m.distStr}  •  ${m.street}`, mx + 64, my + 15, 19, COL.TEXT, '700');
+        txt(`${m.verb} ${m.street}`, mx + 64, my + 40, 12, '#86EFAC', '500');
+
+        if (mw > 560) {
+          const remM = Math.max(0, nav.routeTotalM - nav.traveledM);
+          const remMin = Math.floor((remM / ((veh.speed > 15 ? veh.speed : 28) * 0.44704)) / 60) + 1;
+          card(mx + mw - 220, my + 10, 210, 58, 12, '#0B1018', COL.BORDER_HI);
+          txt(`${remMin} min  (${(remM / 1609.34).toFixed(1)} mi)`, mx + mw - 208, my + 15, 15, COL.TEXT, '700');
+          txt(`To: ${nav.destName}`, mx + mw - 208, my + 39, 12, COL.CYAN, '500');
+        }
+      } else {
+        /* Uncluttered Driving Mode Overview HUD (No Turn-by-Turn Nagging!) */
+        let deg = Math.round(90 - nav.vehHeading * 180 / Math.PI);
+        deg = ((deg % 360) + 360) % 360;
+        const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+        const cdir = dirs[Math.floor((deg + 22.5) / 45) & 7];
+        card(mx + 10, my + 10, 316, 46, 10, 'rgba(11,16,24,0.88)', COL.BORDER_HI);
+        txt(nav.curStreet || 'Oklahoma City', mx + 22, my + 15, 15, COL.TEXT, '700');
+        txt(`DRIVING MODE  •  ${cdir} ${String(deg).padStart(3, '0')}°  •  ${nav.mode3d ? '3D' : '2D'}`, mx + 22, my + 35, 11, COL.CYAN, '600', 'left', true);
+
+        if (mw > 540) {
+          card(mx + mw - 210, my + 10, 200, 46, 10, 'rgba(11,16,24,0.88)', ds.navTopo ? COL.GREEN : COL.BORDER_HI);
+          txt(`ELEV ${Math.round(nav.curElevFt).toLocaleString()} ft`, mx + mw - 198, my + 15, 14, ds.navTopo ? COL.GREEN : COL.TEXT, '700', 'left', true);
+          txt(`GRADE ${nav.curGradePct >= 0 ? '+' : ''}${nav.curGradePct.toFixed(1)}%  •  ${ds.navTopo ? 'TOPO 20ft' : 'ROAD'}`, mx + mw - 198, my + 35, 11, COL.MUTED, '600', 'left', true);
+        }
       }
+
       card(mx + 12, my + mh - 60, 50, 48, 8, '#F8FAFC', '#1E293B', 1.5);
       txt('LIMIT', mx + 37, my + mh - 55, 10, '#0F172A', '700', 'center');
       txt(String(nav.curSpeedLimit), mx + 37, my + mh - 40, 22, '#0F172A', '800', 'center', true);
 
-      const pill = `${nav.curStreet}  •  A* ${nav.lastRouteMs.toFixed(1)}ms  •  Z${ds.navZoom}`;
+      const pill = nav.guidanceActive
+        ? `${nav.curStreet}  •  A* ${nav.lastRouteMs.toFixed(1)}ms  •  Z${ds.navZoom}`
+        : `Cruise Overview  •  ${nav.mode3d ? '3D Tilt' : '2D Flat'}  •  Z${ds.navZoom}`;
       ctx.font = '600 11px ui-monospace, monospace';
       const iw = Math.min(mw - 90, ctx.measureText(pill).width + 24);
       card(mx + mw - iw - 10, my + mh - 32, iw, 22, 7, '#080C12', COL.BORDER);
@@ -1203,22 +1321,29 @@
 
     const drawNavCard = (x, y, w, h) => {
       card(x, y, w, h, 14, ds.navTopo ? '#0E1813' : '#0B121D', COL.BORDER);
-      txt(ds.navTopo ? 'Topo Nav' : 'Navigation', x + 14, y + 11, 16, COL.CYAN, '700');
-      if (nav.loaded) txt(`${nav.edgeCount.toLocaleString()} roads • OKC`, x + 114, y + 14, 12, COL.MUTED, '500');
-      btn(x + w - 384, y + 6, 64, 26, 'Search', ds.searchModal, COL.CYAN, 12, () => {
+      txt(nav.guidanceActive ? 'Navigation' : (ds.navTopo ? 'Topo Drive' : 'Drive Map'), x + 14, y + 11, 16, COL.CYAN, '700');
+      if (nav.loaded) txt(`${nav.edgeCount.toLocaleString()} roads • ${nav.mode3d ? '3D' : '2D'}`, x + 116, y + 14, 12, COL.MUTED, '500');
+      if (nav.guidanceActive) {
+        btn(x + w - 446, y + 6, 56, 26, 'Clear', true, COL.AMBER, 12, () => {
+          nav.guidanceActive = false; showToast('Driving Cruise Mode (Overview)');
+        });
+      }
+      btn(x + w - 384, y + 6, 60, 26, 'Search', ds.searchModal, COL.CYAN, 12, () => {
         ds.searchModal = true; ds.searchResults = searchOffline(ds.searchQuery);
       });
-      btn(x + w - 314, y + 6, 62, 26, 'Dest', false, COL.CRIMSON, 12, () => {
+      btn(x + w - 318, y + 6, 46, 26, nav.mode3d ? '3D' : '2D', nav.mode3d, COL.PURPLE, 12, () => {
+        nav.mode3d = !nav.mode3d;
+        statusLog.textContent = nav.mode3d ? 'Map Camera -> Smooth 3D Driving Perspective' : 'Map Camera -> Smooth 2D Top-Down';
+      });
+      btn(x + w - 266, y + 6, 48, 26, nav.headingUp ? 'Hdg' : 'N-Up', nav.headingUp, COL.CYAN, 12, () => { nav.headingUp = !nav.headingUp; });
+      btn(x + w - 212, y + 6, 52, 26, ds.navTopo ? 'Topo' : 'Road', ds.navTopo, COL.GREEN, 12, () => { ds.navTopo = !ds.navTopo; });
+      btn(x + w - 154, y + 6, 44, 26, 'Dest', false, COL.CRIMSON, 12, () => {
         selectDestination(nav.destPoiIdx + 1, ds.navTopo);
         showToast(`Routed to ${nav.destName} (${nav.lastRouteMs.toFixed(1)} ms A*)`);
       });
-      btn(x + w - 246, y + 6, 54, 26, nav.headingUp ? 'Hdg' : 'N-Up', nav.headingUp, COL.CYAN, 12, () => { nav.headingUp = !nav.headingUp; });
-      btn(x + w - 186, y + 6, 52, 26, ds.navTopo ? 'Road' : 'Topo', ds.navTopo, COL.GREEN, 12, () => {
-        ds.navTopo = !ds.navTopo; selectDestination(nav.destPoiIdx, ds.navTopo);
-      });
-      btn(x + w - 128, y + 6, 32, 26, '-', false, COL.CYAN, 16, () => { ds.navZoom = Math.max(1, ds.navZoom - 1); });
-      btn(x + w - 92,  y + 6, 32, 26, '+', false, COL.CYAN, 16, () => { ds.navZoom = Math.min(4, ds.navZoom + 1); });
-      btn(x + w - 54,  y + 6, 46, 26, ds.navExpanded ? 'Min' : 'Exp', ds.navExpanded, COL.BLUE, 12, () => { ds.navExpanded = !ds.navExpanded; ds.camExpanded = false; });
+      btn(x + w - 104, y + 6, 28, 26, '-', false, COL.CYAN, 15, () => { ds.navZoom = Math.max(1, ds.navZoom - 1); });
+      btn(x + w - 72,  y + 6, 28, 26, '+', false, COL.CYAN, 15, () => { ds.navZoom = Math.min(4, ds.navZoom + 1); });
+      btn(x + w - 40,  y + 6, 34, 26, ds.navExpanded ? 'Min' : 'Exp', ds.navExpanded, COL.BLUE, 11, () => { ds.navExpanded = !ds.navExpanded; ds.camExpanded = false; });
       drawRealMap(x + 6, y + 38, w - 12, h - 44, null);
     };
 
@@ -1489,7 +1614,7 @@
     veh.pitch = Math.round(1 + 2 * Math.sin(tSec * 0.25));
     veh.roll = Math.round(2 * Math.cos(tSec * 0.28));
 
-    navTick(dt, veh.speed, ds.navTopo);
+    navTick(dt, veh.speed, ds.navZoom, ds.navTopo);
 
     const r0 = performance.now();
     render(tSec);
