@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<title>RamOS — 2019 Ram 1500 12.1" VP4R Live Interactive Bench</title>
+<style>
+  :root {
+    --bg: #070a0f; --panel: #101723; --bdr: #223047;
+    --txt: #e5edf7; --mut: #7e92ad; --red: #dc2626;
+    --cyan: #38bdf8; --amb: #f59e0b; --grn: #22c55e;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; background: var(--bg); color: var(--txt);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    min-height: 100vh; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; padding: 14px;
+  }
+  .wrap {
+    display: flex; gap: 20px; align-items: flex-start;
+    flex-wrap: wrap; justify-content: center; width: 100%; max-width: 1200px;
+  }
+  .bezel {
+    background: linear-gradient(160deg, #161c26, #0a0e14);
+    border: 3px solid #2b3545; border-radius: 26px; padding: 12px;
+    box-shadow: 0 24px 70px rgba(0,0,0,.78);
+  }
+  .bezel-top {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 0 6px 8px; font-size: 11px; color: var(--mut); letter-spacing: .05em;
+  }
+  .dot {
+    width: 8px; height: 8px; border-radius: 50%; background: var(--grn);
+    display: inline-block; margin-right: 6px; box-shadow: 0 0 8px var(--grn);
+  }
+  canvas#screen {
+    display: block; width: min(460px, 92vw); aspect-ratio: 800 / 1280;
+    border-radius: 12px; background: #000; cursor: pointer;
+    touch-action: manipulation; border: 1px solid #1e293b;
+  }
+  .controls {
+    width: min(370px, 92vw); display: flex; flex-direction: column; gap: 11px;
+  }
+  .card {
+    background: var(--panel); border: 1px solid var(--bdr);
+    border-radius: 14px; padding: 13px;
+  }
+  .card h3 {
+    margin: 0 0 9px; font-size: 12px; text-transform: uppercase;
+    letter-spacing: .08em; color: var(--cyan);
+  }
+  .grid  { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  button {
+    background: #182233; color: var(--txt); border: 1px solid #2c3d57;
+    border-radius: 9px; padding: 10px 8px; font-size: 13px; font-weight: 600;
+    cursor: pointer; transition: .12s;
+  }
+  button:hover { border-color: var(--cyan); background: #1e2c42; }
+  button:active { transform: scale(.97); }
+  button.active { border-color: var(--cyan); background: #12314a; color: #fff; }
+  .btn-red { border-color: #7f1d1d; background: #2b1115; color: #fca5a5; }
+  .btn-amb { border-color: #78350f; background: #2b1d0b; color: #fcd34d; }
+  .btn-grn { border-color: #14532d; background: #0d291a; color: #86efac; }
+  .hint { font-size: 11px; color: var(--mut); margin-top: 7px; line-height: 1.4; }
+  .log  { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--cyan); margin-top: 8px; min-height: 16px; }
+  .badge {
+    display: inline-block; padding: 2px 7px; border-radius: 6px;
+    font-size: 10px; font-weight: 700; background: #0c2336; color: var(--cyan);
+    border: 1px solid #1d4e73;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bezel">
+    <div class="bezel-top">
+      <span><span class="dot"></span>2019 RAM 1500 • 12.1" VP4R LIVE</span>
+      <span class="badge" id="mapBadge">LOADING OKC OSM...</span>
+    </div>
+    <canvas id="screen" width="800" height="1280"></canvas>
+  </div>
+
+  <div class="controls">
+    <div class="card">
+      <h3>Physical Bezel Button (CAN-IHS)</h3>
+      <div class="grid">
+        <button class="btn-amb" id="btnScreenOff">SCREEN OFF (2-Stage)</button>
+        <button id="btnWake">Touch Screen Wake</button>
+      </div>
+      <div class="hint">Press 1 → Zero-fill single-color Stealth Wireframe (BL 18%)<br>Press 2 → Pure black Screen Off (BL 0%)</div>
+    </div>
+
+    <div class="card">
+      <h3>Gear Shifter (Auto 16:9 Reverse Cam)</h3>
+      <div class="grid4">
+        <button data-gear="P">P</button>
+        <button class="btn-red" data-gear="R">R</button>
+        <button data-gear="N">N</button>
+        <button class="btn-grn active" data-gear="D">D</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Turn Signal (Auto Blind-Spot Modal)</h3>
+      <div class="grid3">
+        <button class="btn-amb" data-blink="1">◀ Left</button>
+        <button data-blink="0">Cancel</button>
+        <button class="btn-amb" data-blink="2">Right ▶</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Steering-Wheel CAN Buttons</h3>
+      <div class="grid">
+        <button data-swc="0">VR Short</button>
+        <button data-swc="1">VR Long</button>
+        <button data-swc="2">Phone Long</button>
+        <button data-swc="3">Source Long</button>
+        <button data-swc="4">Mute Long</button>
+        <button id="btnOpenRemap">Edit Remap & Wi-Fi</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>OBD-II Read Mode & Home Wi-Fi</h3>
+      <div class="grid">
+        <button class="btn-red" id="btnDtcOn">Inject 2 DTCs</button>
+        <button class="btn-grn" id="btnDtcOff">Clear Sim DTCs</button>
+        <button class="btn-grn" id="btnWifiSync">Driveway Map Sync</button>
+        <button id="btnTowSwitch">Physical Tow/Haul</button>
+      </div>
+      <div class="log" id="statusLog">Real Oklahoma City OSM (47,419 roads) + Offline A* ready!</div>
+    </div>
+  </div>
+</div>
+<script src="./ramos-app.js"></script>
+</body>
+</html>

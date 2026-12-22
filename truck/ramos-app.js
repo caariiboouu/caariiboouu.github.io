@@ -1,0 +1,1519 @@
+/*
+ * RamOS Clean-Room 2019 Ram 1500 12.1" VP4R Interactive Web Simulator
+ * Loads the EXACT binary RMAP0001 Oklahoma City OSM archive (okc.rmap, 47,419 real roads)
+ * and executes live sub-millisecond offline A* routing + 60 FPS Canvas rendering directly in-browser.
+ */
+(() => {
+  'use strict';
+
+  const W = 800, H = 1280;
+  const canvas = document.getElementById('screen');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  const statusLog = document.getElementById('statusLog');
+  const mapBadge = document.getElementById('mapBadge');
+
+  const COL = {
+    BG: '#080C12', CARD: '#111824', CARD_HI: '#192334', CARD_DARK: '#0B1018',
+    BORDER: '#233046', BORDER_HI: '#334663', TEXT: '#E8EFF8', MUTED: '#7B8FA8',
+    CRIMSON: '#D92632', CYAN: '#2DD4BF', BLUE: '#2563EB', GREEN: '#22C55E',
+    AMBER: '#F59E0B', RED: '#EF4444', PURPLE: '#8B5CF6',
+  };
+
+  /* ---------- Binary RMAP0001 Parser + Offline A* Router ---------- */
+  const nav = {
+    loaded: false,
+    originLat: 35.475, originLon: -97.515,
+    minX: -5000, minY: -5000, maxX: 5000, maxY: 5000,
+    gridN: 32, startNode: 0,
+    nodeCount: 0, edgeCount: 0, adjCount: 0, polyCount: 0, poiCount: 0,
+    nodeX: null, nodeY: null, adjStart: null, adjEnd: null,
+    edgeNa: null, edgeNb: null, edgeCls: null, edgeSpd: null, edgeNameOff: null, edgeDist: null,
+    adjTo: null, adjEdge: null, adjCost: null,
+    gridOff: null, gridEdges: null,
+    polys: [], pois: [], stringsBuf: null, strCache: new Map(),
+    edgeStamp: null, stampGen: 1,
+    gScore: null, prevNode: null, prevEdge: null, visitGen: null, astarGen: 1,
+
+    /* Active route & truck pose */
+    destPoiIdx: 0, destName: 'Oklahoma City', destX: 0, destY: 0, hasDest: false,
+    routeEdges: [], routeRev: [], routeTotalM: 0, lastRouteMs: 0,
+    maneuvers: [], curStep: 0, curSegM: 0, traveledM: 0,
+    vehX: 0, vehY: 0, vehHeading: Math.PI / 2, camHeading: Math.PI / 2,
+    headingUp: true, curSpeedLimit: 25, curStreet: 'Northwest 7th Street',
+    shardKb: 0,
+  };
+
+  const textDec = new TextDecoder('utf-8');
+  function navStr(off) {
+    if (!nav.loaded || !off || off >= nav.stringsBuf.length) return '';
+    let s = nav.strCache.get(off);
+    if (s !== undefined) return s;
+    let end = off;
+    while (end < nav.stringsBuf.length && nav.stringsBuf[end] !== 0) end++;
+    s = textDec.decode(nav.stringsBuf.subarray(off, end));
+    nav.strCache.set(off, s);
+    return s;
+  }
+
+  function wrapPi(a) {
+    while (a > Math.PI) a -= Math.PI * 2;
+    while (a < -Math.PI) a += Math.PI * 2;
+    return a;
+  }
+
+  function loadRmapBuffer(buf) {
+    const dv = new DataView(buf);
+    const u8 = new Uint8Array(buf);
+    const magic = textDec.decode(u8.subarray(0, 8));
+    if (magic !== 'RMAP0001') throw new Error('Bad RMAP magic: ' + magic);
+
+    let o = 8;
+    const u32 = () => { const v = dv.getUint32(o, true); o += 4; return v; };
+    const f32 = () => { const v = dv.getFloat32(o, true); o += 4; return v; };
+
+    /* version */ u32();
+    nav.originLat = f32(); nav.originLon = f32();
+    nav.minX = f32(); nav.minY = f32(); nav.maxX = f32(); nav.maxY = f32();
+    nav.gridN = u32(); nav.startNode = u32();
+    nav.nodeCount = u32(); nav.edgeCount = u32(); nav.adjCount = u32();
+    const gridEdgeCount = u32();
+    nav.polyCount = u32(); const polyVertCount = u32();
+    nav.poiCount = u32(); const strSize = u32();
+    const offNodes = u32(), offEdges = u32(), offAdj = u32();
+    const offGridOff = u32(), offGridEdges = u32();
+    const offPolys = u32(), offPolyVerts = u32(), offPois = u32(), offStrings = u32();
+
+    nav.nodeX = new Float32Array(nav.nodeCount);
+    nav.nodeY = new Float32Array(nav.nodeCount);
+    nav.adjStart = new Uint32Array(nav.nodeCount);
+    nav.adjEnd = new Uint32Array(nav.nodeCount);
+    for (let i = 0; i < nav.nodeCount; i++) {
+      const p = offNodes + i * 16;
+      nav.nodeX[i] = dv.getFloat32(p, true);
+      nav.nodeY[i] = dv.getFloat32(p + 4, true);
+      nav.adjStart[i] = dv.getUint32(p + 8, true);
+      nav.adjEnd[i] = dv.getUint32(p + 12, true);
+    }
+
+    nav.edgeNa = new Uint32Array(nav.edgeCount);
+    nav.edgeNb = new Uint32Array(nav.edgeCount);
+    nav.edgeCls = new Uint8Array(nav.edgeCount);
+    nav.edgeSpd = new Uint8Array(nav.edgeCount);
+    nav.edgeNameOff = new Uint32Array(nav.edgeCount);
+    nav.edgeDist = new Float32Array(nav.edgeCount);
+    for (let i = 0; i < nav.edgeCount; i++) {
+      const p = offEdges + i * 20;
+      nav.edgeNa[i] = dv.getUint32(p, true);
+      nav.edgeNb[i] = dv.getUint32(p + 4, true);
+      nav.edgeCls[i] = u8[p + 8];
+      nav.edgeSpd[i] = u8[p + 9];
+      nav.edgeNameOff[i] = dv.getUint32(p + 12, true);
+      nav.edgeDist[i] = dv.getFloat32(p + 16, true);
+    }
+
+    nav.adjTo = new Uint32Array(nav.adjCount);
+    nav.adjEdge = new Uint32Array(nav.adjCount);
+    nav.adjCost = new Uint32Array(nav.adjCount);
+    for (let i = 0; i < nav.adjCount; i++) {
+      const p = offAdj + i * 12;
+      nav.adjTo[i] = dv.getUint32(p, true);
+      nav.adjEdge[i] = dv.getUint32(p + 4, true);
+      nav.adjCost[i] = dv.getUint32(p + 8, true);
+    }
+
+    nav.gridOff = new Uint32Array(buf, offGridOff, nav.gridN * nav.gridN + 1);
+    nav.gridEdges = new Uint32Array(buf, offGridEdges, gridEdgeCount);
+
+    const pVertX = new Float32Array(polyVertCount);
+    const pVertY = new Float32Array(polyVertCount);
+    for (let i = 0; i < polyVertCount; i++) {
+      const p = offPolyVerts + i * 8;
+      pVertX[i] = dv.getFloat32(p, true);
+      pVertY[i] = dv.getFloat32(p + 4, true);
+    }
+    nav.polys = [];
+    for (let i = 0; i < nav.polyCount; i++) {
+      const p = offPolys + i * 28;
+      const type = dv.getUint32(p, true);
+      const vs = dv.getUint32(p + 4, true);
+      const vc = dv.getUint32(p + 8, true);
+      const minx = dv.getFloat32(p + 12, true), miny = dv.getFloat32(p + 16, true);
+      const maxx = dv.getFloat32(p + 20, true), maxy = dv.getFloat32(p + 24, true);
+      nav.polys.push({ type, vs, vc, minx, miny, maxx, maxy, vx: pVertX, vy: pVertY });
+    }
+
+    nav.stringsBuf = u8.subarray(offStrings, offStrings + strSize);
+    nav.pois = [];
+    for (let i = 0; i < nav.poiCount; i++) {
+      const p = offPois + i * 16;
+      const noff = dv.getUint32(p, true);
+      const nid = dv.getUint32(p + 4, true);
+      const x = dv.getFloat32(p + 8, true);
+      const y = dv.getFloat32(p + 12, true);
+      nav.pois.push({ name: navStr(noff), nodeId: nid, x, y });
+    }
+
+    nav.edgeStamp = new Uint32Array(nav.edgeCount + 1);
+    nav.gScore = new Uint32Array(nav.nodeCount + 1);
+    nav.prevNode = new Int32Array(nav.nodeCount + 1);
+    nav.prevEdge = new Int32Array(nav.nodeCount + 1);
+    nav.visitGen = new Uint32Array(nav.nodeCount + 1);
+    nav.shardKb = Math.round(buf.byteLength / 1024);
+    nav.loaded = true;
+
+    mapBadge.textContent = `OKC OSM • ${nav.edgeCount.toLocaleString()} ROADS`;
+    if (nav.pois.length > 0) selectDestination(0, false);
+  }
+
+  function computeRoute(startN, goalN, preferTopo) {
+    if (!nav.loaded || startN >= nav.nodeCount || goalN >= nav.nodeCount) return false;
+    const t0 = performance.now();
+    nav.astarGen++;
+    const gen = nav.astarGen;
+    const gx = nav.nodeX[goalN], gy = nav.nodeY[goalN];
+
+    const hN = [], hF = [];
+    const push = (n, f) => {
+      let i = hN.length;
+      hN.push(n); hF.push(f);
+      while (i > 0) {
+        const p = (i - 1) >> 1;
+        if (hF[p] <= hF[i]) break;
+        [hN[p], hN[i]] = [hN[i], hN[p]];
+        [hF[p], hF[i]] = [hF[i], hF[p]];
+        i = p;
+      }
+    };
+    const pop = () => {
+      const top = hN[0];
+      const ln = hN.pop(), lf = hF.pop();
+      if (hN.length > 0) {
+        hN[0] = ln; hF[0] = lf;
+        let i = 0, len = hN.length;
+        while (true) {
+          let l = i * 2 + 1, r = l + 1, sm = i;
+          if (l < len && hF[l] < hF[sm]) sm = l;
+          if (r < len && hF[r] < hF[sm]) sm = r;
+          if (sm === i) break;
+          [hN[i], hN[sm]] = [hN[sm], hN[i]];
+          [hF[i], hF[sm]] = [hF[sm], hF[i]];
+          i = sm;
+        }
+      }
+      return top;
+    };
+
+    nav.visitGen[startN] = gen;
+    nav.gScore[startN] = 0;
+    nav.prevNode[startN] = -1;
+    nav.prevEdge[startN] = -1;
+    push(startN, 0);
+
+    let found = false;
+    let expanded = 0;
+    while (hN.length > 0 && expanded < 45000) {
+      const u = pop();
+      if (u === goalN) { found = true; break; }
+      expanded++;
+      const gu = nav.gScore[u];
+      const a0 = nav.adjStart[u], a1 = nav.adjEnd[u];
+      for (let k = a0; k < a1; k++) {
+        const v = nav.adjTo[k];
+        const ei = nav.adjEdge[k];
+        let cost = nav.adjCost[k];
+        if (preferTopo && nav.edgeCls[ei] <= 1) cost *= 3;
+        const ng = gu + cost;
+        if (nav.visitGen[v] !== gen || ng < nav.gScore[v]) {
+          nav.visitGen[v] = gen;
+          nav.gScore[v] = ng;
+          nav.prevNode[v] = u;
+          nav.prevEdge[v] = ei;
+          const dx = nav.nodeX[v] - gx, dy = nav.nodeY[v] - gy;
+          const h = Math.round((Math.hypot(dx, dy) / 31.0) * 10);
+          push(v, ng + h);
+        }
+      }
+    }
+    if (!found) return false;
+
+    const rE = [], rR = [];
+    let cur = goalN;
+    while (cur !== startN && cur >= 0 && rE.length < 1024) {
+      const ei = nav.prevEdge[cur];
+      const pn = nav.prevNode[cur];
+      if (ei < 0 || pn < 0) break;
+      rE.push(ei);
+      rR.push(nav.edgeNa[ei] === pn ? 0 : 1);
+      cur = pn;
+    }
+    rE.reverse(); rR.reverse();
+    nav.routeEdges = rE;
+    nav.routeRev = rR;
+
+    let cum = 0;
+    const mans = [];
+    let prevAng = null;
+    for (let i = 0; i < rE.length; i++) {
+      const ei = rE[i], rev = rR[i];
+      const a = rev ? nav.edgeNb[ei] : nav.edgeNa[ei];
+      const b = rev ? nav.edgeNa[ei] : nav.edgeNb[ei];
+      const ang = Math.atan2(nav.nodeY[b] - nav.nodeY[a], nav.nodeX[b] - nav.nodeX[a]);
+      if (prevAng !== null) {
+        const diff = wrapPi(ang - prevAng);
+        const deg = diff * 180 / Math.PI;
+        if (Math.abs(deg) > 32) {
+          const st = navStr(nav.edgeNameOff[ei]) || 'Road';
+          const kind = deg < -55 ? 'R' : (deg > 55 ? 'L' : (deg < 0 ? 'SR' : 'SL'));
+          if (mans.length === 0 || (cum - mans[mans.length - 1].cumM > 35)) {
+            mans.push({ kind, cumM: cum, street: st });
+          }
+        }
+      }
+      prevAng = ang;
+      cum += nav.edgeDist[ei];
+    }
+    mans.push({ kind: 'ARR', cumM: cum, street: nav.destName });
+    nav.maneuvers = mans;
+    nav.routeTotalM = cum;
+    nav.curStep = 0; nav.curSegM = 0; nav.traveledM = 0;
+    nav.lastRouteMs = performance.now() - t0;
+
+    if (rE.length > 0) {
+      const ei = rE[0], rev = rR[0];
+      const a = rev ? nav.edgeNb[ei] : nav.edgeNa[ei];
+      const b = rev ? nav.edgeNa[ei] : nav.edgeNb[ei];
+      nav.vehX = nav.nodeX[a]; nav.vehY = nav.nodeY[a];
+      nav.vehHeading = Math.atan2(nav.nodeY[b] - nav.nodeY[a], nav.nodeX[b] - nav.nodeX[a]);
+      nav.camHeading = nav.headingUp ? nav.vehHeading : Math.PI / 2;
+      nav.curSpeedLimit = nav.edgeSpd[ei];
+      const st = navStr(nav.edgeNameOff[ei]);
+      if (st) nav.curStreet = st;
+    }
+    return true;
+  }
+
+  function currentNode() {
+    if (nav.routeEdges.length > 0 && nav.curStep < nav.routeEdges.length) {
+      const ei = nav.routeEdges[nav.curStep];
+      return nav.routeRev[nav.curStep] ? nav.edgeNb[ei] : nav.edgeNa[ei];
+    }
+    return nav.startNode;
+  }
+
+  function selectDestination(idx, preferTopo) {
+    if (!nav.loaded || nav.pois.length === 0) return;
+    let p = idx % nav.pois.length;
+    const fromN = currentNode();
+    if (nav.pois[p].nodeId === fromN) p = (p + 1) % nav.pois.length;
+    nav.destPoiIdx = p;
+    nav.destName = nav.pois[p].name;
+    nav.destX = nav.pois[p].x; nav.destY = nav.pois[p].y; nav.hasDest = true;
+    computeRoute(fromN, nav.pois[p].nodeId, preferTopo);
+  }
+
+  function routeToNode(nid, label, preferTopo) {
+    if (!nav.loaded) return;
+    nav.destName = label;
+    nav.destX = nav.nodeX[nid]; nav.destY = nav.nodeY[nid]; nav.hasDest = true;
+    computeRoute(currentNode(), nid, preferTopo);
+  }
+
+  function searchOffline(query) {
+    if (!nav.loaded) return [];
+    const q = (query || '').trim().toLowerCase();
+    const out = [];
+    for (const p of nav.pois) {
+      if (out.length >= 6) break;
+      if (q && !p.name.toLowerCase().includes(q)) continue;
+      out.push({
+        name: p.name, nodeId: p.nodeId, isPoi: true,
+        distMi: Math.hypot(p.x - nav.vehX, p.y - nav.vehY) / 1609.34,
+      });
+    }
+    const seen = new Set(out.map(x => x.name.toLowerCase()));
+    const seenOff = new Set();
+    for (let ei = 0; ei < nav.edgeCount && out.length < 6; ei++) {
+      const off = nav.edgeNameOff[ei];
+      if (!off || seenOff.has(off)) continue;
+      const nm = navStr(off);
+      if (!nm) continue;
+      const low = nm.toLowerCase();
+      if (q && !low.includes(q)) continue;
+      if (seen.has(low)) continue;
+      seenOff.add(off); seen.add(low);
+      const nid = nav.edgeNa[ei];
+      out.push({
+        name: nm, nodeId: nid, isPoi: false,
+        distMi: Math.hypot(nav.nodeX[nid] - nav.vehX, nav.nodeY[nid] - nav.vehY) / 1609.34,
+      });
+    }
+    return out;
+  }
+
+  function navTick(dt, speedMph, preferTopo) {
+    if (!nav.loaded || nav.routeEdges.length === 0) return;
+    const mps = (speedMph > 5 ? speedMph : 22) * 0.44704;
+    const stepM = mps * dt;
+    nav.curSegM += stepM;
+    nav.traveledM += stepM;
+    while (nav.curStep < nav.routeEdges.length) {
+      const d = nav.edgeDist[nav.routeEdges[nav.curStep]];
+      if (nav.curSegM < d) break;
+      nav.curSegM -= d;
+      nav.curStep++;
+    }
+    if (nav.curStep >= nav.routeEdges.length) {
+      selectDestination(nav.destPoiIdx + 1, preferTopo);
+      return;
+    }
+    const ei = nav.routeEdges[nav.curStep], rev = nav.routeRev[nav.curStep];
+    const a = rev ? nav.edgeNb[ei] : nav.edgeNa[ei];
+    const b = rev ? nav.edgeNa[ei] : nav.edgeNb[ei];
+    const dist = nav.edgeDist[ei];
+    const frac = Math.min(1, dist > 0.1 ? nav.curSegM / dist : 0);
+    nav.vehX = nav.nodeX[a] + (nav.nodeX[b] - nav.nodeX[a]) * frac;
+    nav.vehY = nav.nodeY[a] + (nav.nodeY[b] - nav.nodeY[a]) * frac;
+    nav.vehHeading = Math.atan2(nav.nodeY[b] - nav.nodeY[a], nav.nodeX[b] - nav.nodeX[a]);
+    nav.curSpeedLimit = nav.edgeSpd[ei];
+    const st = navStr(nav.edgeNameOff[ei]);
+    if (st) nav.curStreet = st;
+
+    const targetH = nav.headingUp ? nav.vehHeading : Math.PI / 2;
+    const diff = wrapPi(targetH - nav.camHeading);
+    nav.camHeading = wrapPi(nav.camHeading + diff * Math.min(0.35, dt * 4.5));
+  }
+
+  /* ---------- Vehicle & Dashboard State ---------- */
+  const veh = {
+    gear: 'D', speed: 54, rpm: 1750, trans: 181, oilPsi: 44, coolant: 195, batt: 14.3,
+    drvTemp: 68, pasTemp: 70, fan: 4, ac: true, auto: true, sync: false,
+    defF: false, defR: false, recirc: false, ventMode: 0,
+    drvHeat: 0, drvVent: 2, pasHeat: 1, pasVent: 0, wheelHeat: false,
+    extTemp: 72, tpms: [39, 39, 38, 39], pitch: 1, roll: 0, steer: 0,
+    towHaul: false, drivetrain: '4AUTO', trlGain: 6.5,
+    blinker: 0, wifiHome: true,
+    dtcs: [],
+  };
+
+  const SWC_ACTIONS = ['Offline Search', '12" Mirror', 'Stealth Night', 'Save DVR Clip', 'Rear/Hitch Cam', 'OBD-II Read'];
+  const TRACKS = [
+    { t: 'Midnight City', a: 'M83 • iPhone 16 Pro (AAC)', src: 'BT Audio', col: COL.PURPLE },
+    { t: '96.9 KOMA Classic', a: 'Oklahoma City FM HD-1', src: 'FM Radio', col: COL.BLUE },
+    { t: 'Ch 40 Liquid Metal', a: 'SiriusXM Satellite', src: 'SiriusXM', col: COL.AMBER },
+    { t: 'Highway Star (FLAC)', a: 'USB Drive • 24-bit/96kHz', src: 'USB FLAC', col: COL.GREEN },
+  ];
+
+  const ds = {
+    profile: 'MASTER', dispMode: 'NORMAL', stealthColor: 0, backlight: 100,
+    editModal: false, editTab: 0, obdModal: false, searchModal: false,
+    searchQuery: '', searchResults: [],
+    modCamera: true, modNav: true, modTelem: true, modMedia: true, modClimate: true,
+    dvrEnabled: true, blindspotAutopop: true, autocamDismissed: false, autocamHitch: false,
+    camExpanded: false, navExpanded: false, camAngle: 0,
+    navTopo: false, navZoom: 2, mediaPlaying: true, mediaIdx: 0, mediaVol: 22,
+    swcMap: [0, 1, 2, 3, 4],
+    toast: '', toastUntil: 0,
+    fps: 60, renderMs: 4.0,
+    hits: [],
+  };
+
+  function showToast(msg, ms = 2500) {
+    ds.toast = msg; ds.toastUntil = performance.now() + ms;
+    statusLog.textContent = msg;
+  }
+
+  function setProfile(p) {
+    ds.profile = p; ds.camExpanded = false; ds.navExpanded = false;
+    ds.editModal = false; ds.obdModal = false; ds.searchModal = false;
+    if (p === 'MASTER') {
+      ds.modCamera = ds.modNav = ds.modTelem = ds.modMedia = ds.modClimate = true;
+      ds.camAngle = 0; ds.navTopo = false;
+    } else if (p === 'TOW') {
+      ds.modCamera = ds.modNav = ds.modTelem = ds.modClimate = true;
+      ds.modMedia = false; ds.camAngle = 1; ds.navTopo = false;
+    } else if (p === 'OFFRD') {
+      ds.modCamera = ds.modNav = ds.modTelem = ds.modClimate = true;
+      ds.modMedia = false; ds.camAngle = 3; ds.navTopo = true;
+    }
+  }
+
+  function cycleScreenOff() {
+    if (ds.dispMode === 'NORMAL') {
+      ds.dispMode = 'STEALTH'; ds.backlight = 18;
+      ds.editModal = ds.obdModal = ds.searchModal = false;
+      statusLog.textContent = 'Physical SCREEN OFF (1/2) -> Stealth Night Wireframe (BL 18%)';
+    } else if (ds.dispMode === 'STEALTH') {
+      ds.dispMode = 'OFF'; ds.backlight = 0;
+      statusLog.textContent = 'Physical SCREEN OFF (2/2) -> Panel Off (BL 0%)';
+    } else {
+      ds.dispMode = 'NORMAL'; ds.backlight = 100;
+      statusLog.textContent = 'Physical SCREEN OFF (3/3) -> Wake Full UI (BL 100%)';
+    }
+  }
+
+  function wakeNormal() {
+    if (ds.dispMode !== 'NORMAL') {
+      ds.dispMode = 'NORMAL'; ds.backlight = 100;
+      statusLog.textContent = 'Wake -> Full Dashboard (BL 100%)';
+    }
+  }
+
+  function fireSwc(slot) {
+    const act = ds.swcMap[slot];
+    const name = SWC_ACTIONS[act];
+    if (act === 2) { cycleScreenOff(); return; }
+    wakeNormal();
+    if (act === 0) { ds.searchModal = !ds.searchModal; ds.searchResults = searchOffline(ds.searchQuery); ds.editModal = ds.obdModal = false; }
+    else if (act === 1) { ds.profile = (ds.profile === 'MIRROR') ? 'MASTER' : 'MIRROR'; }
+    else if (act === 3) { showToast('DASHCAM CLIP LOCKED (LAST 60S SAVED)'); }
+    else if (act === 4) { ds.camExpanded = !ds.camExpanded; ds.navExpanded = false; }
+    else if (act === 5) { ds.obdModal = !ds.obdModal; ds.editModal = ds.searchModal = false; }
+    statusLog.textContent = `SWC CAN Trigger -> ${name}`;
+  }
+
+  /* ---------- Canvas 2D Helpers ---------- */
+  function rr(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, r);
+  }
+  function card(x, y, w, h, r, fill, border, lw = 1.2) {
+    rr(x, y, w, h, r);
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+    if (border) { ctx.strokeStyle = border; ctx.lineWidth = lw; ctx.stroke(); }
+  }
+  function txt(text, x, y, size, color, weight = '600', align = 'left', mono = false) {
+    ctx.font = `${weight} ${size}px ${mono ? 'ui-monospace, SFMono-Regular, Menlo, monospace' : 'system-ui, -apple-system, sans-serif'}`;
+    ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = 'top';
+    ctx.fillText(text, x, y);
+  }
+  function addHit(x, y, w, h, fn) { ds.hits.push({ x, y, w, h, fn }); }
+  function btn(x, y, w, h, label, active, accent, fpx, fn) {
+    const fill = active ? accent : COL.CARD_HI;
+    const bdr = active ? accent : COL.BORDER;
+    const darkTxt = active && (accent === COL.AMBER || accent === COL.CYAN || accent === COL.GREEN);
+    card(x, y, w, h, h <= 28 ? 7 : 9, fill, bdr);
+    txt(label, x + w / 2, y + (h - fpx) / 2, fpx, darkTxt ? '#070A0F' : (active ? '#FFFFFF' : COL.TEXT), '700', 'center');
+    if (fn) addHit(x, y, w, h, fn);
+  }
+  function wireBtn(x, y, w, h, label, col, fpx, fn) {
+    card(x, y, w, h, 7, null, col, 1.2);
+    txt(label, x + w / 2, y + (h - fpx) / 2, fpx, col, '700', 'center');
+    if (fn) addHit(x, y, w, h, fn);
+  }
+  function bar(x, y, w, h, frac, col, bg) {
+    const f = Math.max(0, Math.min(1, frac));
+    card(x, y, w, h, h / 2, bg, null);
+    if (f > 0.01) card(x, y, Math.max(h, w * f), h, h / 2, col, null);
+  }
+
+  /* ---------- Real OKC OSM Vector Map Renderer ---------- */
+  function drawRealMap(mx, my, mw, mh, stealthPalette) {
+    ctx.save();
+    ctx.beginPath(); ctx.rect(mx, my, mw, mh); ctx.clip();
+
+    const bg = stealthPalette ? '#000000' : (ds.navTopo ? '#0E1813' : '#0B121D');
+    ctx.fillStyle = bg; ctx.fillRect(mx, my, mw, mh);
+    if (!nav.loaded) {
+      txt('Loading real Oklahoma City OpenStreetMap...', mx + mw / 2, my + mh / 2 - 10, 18, COL.CYAN, '700', 'center');
+      ctx.restore(); return;
+    }
+
+    const ppm = [0.25, 0.28, 0.52, 0.90, 1.45][ds.navZoom];
+    const ax = mx + mw * 0.50;
+    const ay = my + mh * (nav.headingUp ? 0.68 : 0.52);
+    const rot = Math.PI / 2 - nav.camHeading;
+    const ca = Math.cos(rot), sa = Math.sin(rot);
+    const w2sX = (wx, wy) => ax + ((wx - nav.vehX) * ca - (wy - nav.vehY) * sa) * ppm;
+    const w2sY = (wx, wy) => ay - ((wx - nav.vehX) * sa + (wy - nav.vehY) * ca) * ppm;
+
+    const viewR = (Math.hypot(mw, mh) * 0.56) / ppm;
+    const wMinX = nav.vehX - viewR, wMaxX = nav.vehX + viewR;
+    const wMinY = nav.vehY - viewR, wMaxY = nav.vehY + viewR;
+
+    /* 1. Parks & Water Polygons (normal mode only — zero fills in Stealth!) */
+    if (!stealthPalette) {
+      for (const p of nav.polys) {
+        if (p.maxx < wMinX || p.minx > wMaxX || p.maxy < wMinY || p.miny > wMaxY) continue;
+        ctx.beginPath();
+        for (let i = 0; i < p.vc; i++) {
+          const sx = w2sX(p.vx[p.vs + i], p.vy[p.vs + i]);
+          const sy = w2sY(p.vx[p.vs + i], p.vy[p.vs + i]);
+          if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+        }
+        ctx.closePath();
+        ctx.fillStyle = p.type === 0 ? '#0F2B47' : (ds.navTopo ? '#153121' : '#10241C');
+        ctx.fill();
+        ctx.strokeStyle = p.type === 0 ? '#1A4B75' : '#193B28';
+        ctx.lineWidth = 1; ctx.stroke();
+      }
+    }
+
+    /* 2. Spatial Grid Frustum Cull */
+    const gn = nav.gridN;
+    const cw = Math.max(100, nav.maxX - nav.minX) / gn;
+    const ch = Math.max(100, nav.maxY - nav.minY) / gn;
+    const gx0 = Math.max(0, Math.min(gn - 1, Math.floor((wMinX - nav.minX) / cw)));
+    const gx1 = Math.max(0, Math.min(gn - 1, Math.floor((wMaxX - nav.minX) / cw)));
+    const gy0 = Math.max(0, Math.min(gn - 1, Math.floor((wMinY - nav.minY) / ch)));
+    const gy1 = Math.max(0, Math.min(gn - 1, Math.floor((wMaxY - nav.minY) / ch)));
+
+    const sgen = ++nav.stampGen;
+    const maxCls = stealthPalette ? 4 : (ds.navZoom === 1 ? 3 : (ds.navZoom === 2 ? 4 : 6));
+    const minor = [], major = [], hwy = [];
+
+    for (let gy = gy0; gy <= gy1; gy++) {
+      const row = gy * gn;
+      for (let gx = gx0; gx <= gx1; gx++) {
+        const c0 = nav.gridOff[row + gx], c1 = nav.gridOff[row + gx + 1];
+        for (let k = c0; k < c1; k++) {
+          const ei = nav.gridEdges[k];
+          if (nav.edgeStamp[ei] === sgen) continue;
+          nav.edgeStamp[ei] = sgen;
+          const cls = nav.edgeCls[ei];
+          if (cls > maxCls) continue;
+          if (cls <= 1) hwy.push(ei);
+          else if (cls <= 3) major.push(ei);
+          else minor.push(ei);
+        }
+      }
+    }
+
+    const strokeBatch = (arr, color, lw) => {
+      if (!arr.length) return;
+      ctx.beginPath(); ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.lineCap = 'round';
+      for (let i = 0; i < arr.length; i++) {
+        const ei = arr[i], na = nav.edgeNa[ei], nb = nav.edgeNb[ei];
+        ctx.moveTo(w2sX(nav.nodeX[na], nav.nodeY[na]), w2sY(nav.nodeX[na], nav.nodeY[na]));
+        ctx.lineTo(w2sX(nav.nodeX[nb], nav.nodeY[nb]), w2sY(nav.nodeX[nb], nav.nodeY[nb]));
+      }
+      ctx.stroke();
+    };
+
+    if (stealthPalette) {
+      strokeBatch(minor, stealthPalette.dim, 1);
+      strokeBatch(major, stealthPalette.mid, 1.2);
+      strokeBatch(hwy,   stealthPalette.mid, 2);
+    } else {
+      strokeBatch(minor, ds.navTopo ? '#263B2F' : '#25364F', 1.6);
+      strokeBatch(major, '#435C7D', ds.navZoom >= 3 ? 4.2 : 3.0);
+      strokeBatch(hwy, '#925418', ds.navZoom >= 3 ? 8 : 6);
+      strokeBatch(hwy, '#D9822B', ds.navZoom >= 3 ? 5 : 3.5);
+    }
+
+    /* 3. Active A* Route Polyline */
+    if (nav.routeEdges.length > 0) {
+      const drawRoutePath = () => {
+        ctx.beginPath();
+        for (let i = nav.curStep; i < nav.routeEdges.length; i++) {
+          const ei = nav.routeEdges[i], rev = nav.routeRev[i];
+          const x0 = (i === nav.curStep) ? nav.vehX : nav.nodeX[rev ? nav.edgeNb[ei] : nav.edgeNa[ei]];
+          const y0 = (i === nav.curStep) ? nav.vehY : nav.nodeY[rev ? nav.edgeNb[ei] : nav.edgeNa[ei]];
+          const nb = rev ? nav.edgeNa[ei] : nav.edgeNb[ei];
+          ctx.moveTo(w2sX(x0, y0), w2sY(x0, y0));
+          ctx.lineTo(w2sX(nav.nodeX[nb], nav.nodeY[nb]), w2sY(nav.nodeX[nb], nav.nodeY[nb]));
+        }
+      };
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      if (stealthPalette) {
+        drawRoutePath(); ctx.strokeStyle = stealthPalette.hi; ctx.lineWidth = 3.2; ctx.stroke();
+      } else {
+        drawRoutePath(); ctx.strokeStyle = '#0369A1'; ctx.lineWidth = 9; ctx.stroke();
+        drawRoutePath(); ctx.strokeStyle = '#38BDF8'; ctx.lineWidth = 4.8; ctx.stroke();
+      }
+    }
+
+    /* 4. Destination Pin + Deduplicated Real Street Labels (normal mode) */
+    if (!stealthPalette) {
+      const boxes = [];
+      const fits = (x, y, w, h) => {
+        if (boxes.length >= 8) return false;
+        for (const b of boxes) {
+          if (x < b.x + b.w + 8 && x + w > b.x - 8 && y < b.y + b.h + 8 && y + h > b.y - 8) return false;
+        }
+        boxes.push({ x, y, w, h }); return true;
+      };
+      if (nav.hasDest) {
+        const dx = w2sX(nav.destX, nav.destY), dy = w2sY(nav.destX, nav.destY);
+        if (dx > mx + 20 && dx < mx + mw - 20 && dy > my + 76 && dy < my + mh - 40) {
+          ctx.beginPath(); ctx.arc(dx, dy, 9, 0, Math.PI * 2);
+          ctx.fillStyle = COL.CRIMSON; ctx.fill();
+          ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 2.2; ctx.stroke();
+          ctx.font = '700 12px system-ui, sans-serif';
+          const tw = ctx.measureText(nav.destName).width + 16;
+          const bx = Math.max(mx + 8, Math.min(mx + mw - tw - 8, dx - tw / 2));
+          card(bx, dy - 32, tw, 22, 6, '#0B1018', COL.CRIMSON);
+          txt(nav.destName, bx + tw / 2, dy - 27, 12, COL.TEXT, '700', 'center');
+          fits(bx, dy - 32, tw, 22);
+        }
+      }
+      const usedNames = new Set();
+      for (const [isHwy, arr] of [[true, hwy], [false, major]]) {
+        for (let i = 0; i < arr.length && boxes.length < 8; i += 2) {
+          const ei = arr[i], off = nav.edgeNameOff[ei];
+          if (!off || usedNames.has(off) || nav.edgeDist[ei] < 25) continue;
+          const nm = navStr(off);
+          if (!nm || nm.length > 26) continue;
+          const na = nav.edgeNa[ei], nb = nav.edgeNb[ei];
+          const lx = (w2sX(nav.nodeX[na], nav.nodeY[na]) + w2sX(nav.nodeX[nb], nav.nodeY[nb])) * 0.5;
+          const ly = (w2sY(nav.nodeX[na], nav.nodeY[na]) + w2sY(nav.nodeX[nb], nav.nodeY[nb])) * 0.5;
+          if (lx < mx + 70 || lx > mx + mw - 120 || ly < my + 84 || ly > my + mh - 66) continue;
+          ctx.font = '600 11px system-ui, sans-serif';
+          const tw = ctx.measureText(nm).width + 12;
+          if (fits(lx - tw / 2, ly - 10, tw, 18)) {
+            usedNames.add(off);
+            card(lx - tw / 2, ly - 9, tw, 18, 5, isHwy ? '#2E1D0C' : '#0D1522', isHwy ? '#B46A22' : '#2B3B52');
+            txt(nm, lx, ly - 5, 11, isHwy ? '#FDE68A' : '#CBD5E1', '600', 'center');
+          }
+        }
+      }
+    }
+
+    /* 5. Vehicle GPS Chevron */
+    ctx.save();
+    ctx.translate(ax, ay);
+    if (!nav.headingUp) ctx.rotate(Math.PI / 2 - nav.vehHeading);
+    if (stealthPalette) {
+      ctx.beginPath(); ctx.arc(0, 0, 16, 0, Math.PI * 2);
+      ctx.strokeStyle = stealthPalette.hi; ctx.lineWidth = 1.6; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, -10); ctx.lineTo(-8, 8); ctx.lineTo(0, 3); ctx.lineTo(8, 8); ctx.closePath();
+      ctx.strokeStyle = stealthPalette.hi; ctx.lineWidth = 2; ctx.stroke();
+    } else {
+      ctx.beginPath(); ctx.arc(0, 0, 18, 0, Math.PI * 2);
+      ctx.fillStyle = '#132F4C'; ctx.fill();
+      ctx.strokeStyle = '#38BDF8'; ctx.lineWidth = 2.2; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, -12); ctx.lineTo(-9.5, 9.5); ctx.lineTo(0, 3.5); ctx.lineTo(9.5, 9.5); ctx.closePath();
+      ctx.fillStyle = '#FFFFFF'; ctx.fill();
+    }
+    ctx.restore();
+
+    /* 6. Turn-by-Turn Banner, ETA & Speed Limit (normal mode) */
+    if (!stealthPalette) {
+      const m = nextManeuver();
+      const banW = mw > 520 ? 454 : mw - 16;
+      card(mx + 10, my + 10, banW, 58, 12, '#0B2419', COL.GREEN);
+      drawTurnIcon(mx + 34, my + 39, m.kind, COL.GREEN);
+      txt(`${m.distStr}  •  ${m.street}`, mx + 64, my + 15, 19, COL.TEXT, '700');
+      txt(`${m.verb} ${m.street}`, mx + 64, my + 40, 12, '#86EFAC', '500');
+
+      if (mw > 560) {
+        const remM = Math.max(0, nav.routeTotalM - nav.traveledM);
+        const remMin = Math.floor((remM / ((veh.speed > 15 ? veh.speed : 28) * 0.44704)) / 60) + 1;
+        card(mx + mw - 220, my + 10, 210, 58, 12, '#0B1018', COL.BORDER_HI);
+        txt(`${remMin} min  (${(remM / 1609.34).toFixed(1)} mi)`, mx + mw - 208, my + 15, 15, COL.TEXT, '700');
+        txt(`To: ${nav.destName}`, mx + mw - 208, my + 39, 12, COL.CYAN, '500');
+      }
+      card(mx + 12, my + mh - 60, 50, 48, 8, '#F8FAFC', '#1E293B', 1.5);
+      txt('LIMIT', mx + 37, my + mh - 55, 10, '#0F172A', '700', 'center');
+      txt(String(nav.curSpeedLimit), mx + 37, my + mh - 40, 22, '#0F172A', '800', 'center', true);
+
+      const pill = `${nav.curStreet}  •  A* ${nav.lastRouteMs.toFixed(1)}ms  •  Z${ds.navZoom}`;
+      ctx.font = '600 11px ui-monospace, monospace';
+      const iw = Math.min(mw - 90, ctx.measureText(pill).width + 24);
+      card(mx + mw - iw - 10, my + mh - 32, iw, 22, 7, '#080C12', COL.BORDER);
+      txt(pill, mx + mw - iw / 2 - 10, my + mh - 27, 11, COL.CYAN, '600', 'center', true);
+    }
+
+    ctx.restore();
+  }
+
+  function nextManeuver() {
+    let nm = nav.maneuvers.find(m => m.cumM > nav.traveledM + 5) || nav.maneuvers[nav.maneuvers.length - 1] || { kind: 'ARR', cumM: 0, street: nav.destName };
+    const dm = Math.max(0, nm.cumM - nav.traveledM);
+    let distStr;
+    if (dm < 300) {
+      let ft = Math.max(50, Math.round((dm * 3.28084) / 50) * 50);
+      distStr = `${ft} ft`;
+    } else {
+      distStr = `${(dm / 1609.34).toFixed(1)} mi`;
+    }
+    const verbs = { R: 'Turn right onto', L: 'Turn left onto', SR: 'Keep right onto', SL: 'Keep left onto', ARR: 'Arrive at' };
+    return { kind: nm.kind, distStr, street: nm.street, verb: verbs[nm.kind] || 'Continue on' };
+  }
+
+  function drawTurnIcon(cx, cy, kind, col) {
+    ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 3.5; ctx.lineCap = 'round';
+    ctx.beginPath();
+    if (kind === 'L' || kind === 'SL') {
+      ctx.moveTo(cx + 8, cy + 12); ctx.lineTo(cx + 8, cy - 6); ctx.lineTo(cx - 8, cy - 6); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx - 16, cy - 6); ctx.lineTo(cx - 6, cy - 13); ctx.lineTo(cx - 6, cy + 1); ctx.fill();
+    } else if (kind === 'R' || kind === 'SR') {
+      ctx.moveTo(cx - 6, cy + 12); ctx.lineTo(cx - 6, cy - 6); ctx.lineTo(cx + 10, cy - 6); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx + 18, cy - 6); ctx.lineTo(cx + 8, cy - 13); ctx.lineTo(cx + 8, cy + 1); ctx.fill();
+    } else {
+      ctx.moveTo(cx, cy + 12); ctx.lineTo(cx, cy - 8); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx, cy - 17); ctx.lineTo(cx - 8, cy - 6); ctx.lineTo(cx + 8, cy - 6); ctx.fill();
+    }
+  }
+
+  /* ---------- Camera Viewport Renderer (Shared by Tile + Auto Modals) ---------- */
+  function drawCamFeed(vx, vy, vw, vh, mode, tSec) {
+    ctx.save();
+    ctx.beginPath(); ctx.rect(vx, vy, vw, vh); ctx.clip();
+    const hy = vy + Math.round(vh * 0.27);
+    ctx.fillStyle = mode === 'BLIND' ? '#101B2B' : '#131F31'; ctx.fillRect(vx, vy, vw, hy - vy);
+    ctx.fillStyle = '#181F28'; ctx.fillRect(vx, hy, vw, vy + vh - hy);
+    ctx.fillStyle = '#334155'; ctx.fillRect(vx, hy, vw, 1.5);
+
+    const cx = vx + vw / 2;
+    const phase = (tSec * (veh.speed > 5 ? veh.speed * 0.04 : 0.45)) % 1;
+
+    if (mode === 'BLIND_L' || mode === 'BLIND_R') {
+      const side = mode === 'BLIND_L' ? -1 : 1;
+      const vanX = cx - side * 140;
+      ctx.strokeStyle = COL.AMBER; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(vanX, hy); ctx.lineTo(vx + (side < 0 ? 20 : vw - 20), vy + vh); ctx.stroke();
+      ctx.strokeStyle = '#475569'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(vanX + side * 80, hy); ctx.lineTo(cx + side * 260, vy + vh); ctx.stroke();
+      ctx.strokeStyle = '#CBD5E1'; ctx.lineWidth = 3;
+      for (let i = 0; i < 6; i++) {
+        const p0 = (i / 6 + phase) % 1, p1 = Math.min(1, p0 + 0.08);
+        ctx.beginPath();
+        ctx.moveTo(vanX + side * p0 * 170, hy + p0 * p0 * (vy + vh - hy));
+        ctx.lineTo(vanX + side * p1 * 170, hy + p1 * p1 * (vy + vh - hy));
+        ctx.stroke();
+      }
+      const px = side < 0 ? vx + 20 : vx + vw - 230;
+      card(px, vy + 18, 210, 44, 10, '#0B2419', COL.GREEN);
+      txt(side < 0 ? 'LEFT LANE CLEAR' : 'RIGHT LANE CLEAR', px + 105, vy + 32, 14, COL.GREEN, '700', 'center');
+    } else {
+      ctx.strokeStyle = '#3A4657'; ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx - vw / 8, hy); ctx.lineTo(vx + 10, vy + vh);
+      ctx.moveTo(cx + vw / 8, hy); ctx.lineTo(vx + vw - 10, vy + vh);
+      ctx.stroke();
+
+      const curve = veh.steer * 0.025;
+      const botY = vy + vh - 12, topY = hy + (vy + vh - hy) * 0.15;
+      const steps = 16;
+      let plx = 0, prx = 0, py = 0;
+      for (let s = 0; s <= steps; s++) {
+        const u = s / steps;
+        const gy = botY - u * (botY - topY);
+        const hw = vw * (0.34 - 0.19 * u);
+        const sh = curve * u * u * vw * 0.7;
+        const lx = cx - hw + sh, rx = cx + hw + sh;
+        const gc = u < 0.25 ? COL.RED : (u < 0.60 ? COL.AMBER : COL.GREEN);
+        if (s > 0) {
+          ctx.strokeStyle = gc; ctx.lineWidth = vw > 500 ? 4 : 3;
+          ctx.beginPath(); ctx.moveTo(plx, py); ctx.lineTo(lx, gy); ctx.moveTo(prx, py); ctx.lineTo(rx, gy); ctx.stroke();
+          if (s === 4 || s === 10 || s === steps) {
+            ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.moveTo(lx, gy); ctx.lineTo(rx, gy); ctx.stroke();
+            if (vw > 500) txt(s === 4 ? '1 ft' : (s === 10 ? '3 ft' : '6 ft'), rx + 10, gy - 7, 12, gc, '700', 'left', true);
+          }
+        }
+        plx = lx; prx = rx; py = gy;
+      }
+      if (mode === 'HITCH') {
+        ctx.strokeStyle = COL.CYAN; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.moveTo(cx, botY); ctx.lineTo(cx, topY); ctx.stroke();
+        ctx.beginPath(); ctx.arc(cx, botY - 18, 9, 0, Math.PI * 2);
+        ctx.fillStyle = COL.AMBER; ctx.fill();
+      } else if (mode === '360') {
+        card(cx - 22, vy + vh / 2 - 42, 44, 84, 9, '#1E293B', COL.CYAN);
+        txt('RAM', cx, vy + vh / 2 - 7, 12, COL.TEXT, '700', 'center');
+      }
+    }
+    ctx.restore();
+  }
+
+  /* ---------- Stealth Night Wireframe Mode (Zero Fills!) ---------- */
+  function drawStealth() {
+    ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, W, H);
+    const pals = [
+      { name: 'Amber', hi: '#C26D1F', mid: '#7A4211', dim: '#381D06' },
+      { name: 'Red',   hi: '#C22828', mid: '#781717', dim: '#360A0A' },
+      { name: 'Green', hi: '#228B4E', mid: '#145730', dim: '#0A2B18' },
+    ];
+    const pal = pals[ds.stealthColor];
+
+    txt('RAMOS', 16, 13, 18, pal.hi, '800');
+    txt(`STEALTH NIGHT  •  BL ${ds.backlight}%  •  ${veh.extTemp}°F  •  ${Math.round(ds.fps)} FPS`, 100, 16, 13, pal.mid, '600', 'left', true);
+    wireBtn(540, 9, 76, 28, pal.name, pal.mid, 12, () => { ds.stealthColor = (ds.stealthColor + 1) % 3; });
+    wireBtn(624, 9, 78, 28, 'Scr Off', pal.mid, 12, cycleScreenOff);
+    wireBtn(710, 9, 74, 28, 'Wake', pal.hi, 12, wakeNormal);
+    ctx.fillStyle = pal.dim; ctx.fillRect(0, 46, W, 1);
+
+    /* Speed + Next Turn Wireframe Cards */
+    card(16, 60, 232, 154, 12, null, pal.mid, 1.2);
+    card(28, 76, 48, 58, 8, null, pal.hi, 1.2);
+    txt(veh.gear, 52, 86, 34, pal.hi, '700', 'center', true);
+    txt(String(veh.speed), 90, 72, 52, pal.hi, '700', 'left', true);
+    txt('MPH', 176, 98, 14, pal.mid, '700');
+    txt(`${veh.rpm} RPM  •  4WD ${veh.drivetrain}`, 28, 154, 13, pal.mid, '600', 'left', true);
+    txt(`LIMIT ${nav.curSpeedLimit} MPH • ${nav.curStreet.slice(0, 16)}`, 28, 182, 11, pal.mid, '600', 'left', true);
+
+    const m = nextManeuver();
+    card(260, 60, 524, 154, 12, null, pal.mid, 1.2);
+    card(276, 80, 56, 76, 10, null, pal.dim, 1.2);
+    drawTurnIcon(304, 118, m.kind, pal.hi);
+    txt(m.distStr, 348, 82, 24, pal.hi, '700');
+    txt(m.street, 348, 116, 18, pal.hi, '700');
+    ctx.fillStyle = pal.dim; ctx.fillRect(276, 170, 492, 1);
+    const remM = Math.max(0, nav.routeTotalM - nav.traveledM);
+    const rmin = Math.floor((remM / 12.5) / 60) + 1;
+    txt(`ETA ${rmin} min (${(remM / 1609.34).toFixed(1)} mi)  •  Dest: ${nav.destName}`, 280, 182, 13, pal.mid, '600', 'left', true);
+
+    /* Wireframe OSM Map */
+    card(16, 228, 768, 724, 12, null, pal.dim, 1.2);
+    drawRealMap(18, 230, 764, 720, pal);
+
+    /* Wireframe Vital Gauges */
+    card(16, 966, 768, 122, 12, null, pal.dim, 1.2);
+    const vals = [['TRANS', `${veh.trans}°F`], ['OIL PSI', `${veh.oilPsi}`], ['COOLANT', `${veh.coolant}°F`], ['BATTERY', `${veh.batt.toFixed(1)}V`]];
+    vals.forEach(([k, v], i) => {
+      const gx = 28 + i * 188;
+      card(gx, 978, 178, 66, 8, null, pal.dim, 1.2);
+      txt(k, gx + 12, 986, 11, pal.mid, '600');
+      txt(v, gx + 12, 1006, 24, pal.hi, '700', 'left', true);
+    });
+    txt(`TPMS  FL ${veh.tpms[0]}  FR ${veh.tpms[1]}  RL ${veh.tpms[2]}  RR ${veh.tpms[3]} PSI   •   PITCH ${veh.pitch >= 0 ? '+' : ''}${veh.pitch}°  ROLL ${veh.roll >= 0 ? '+' : ''}${veh.roll}°   •   OBD-II: ${veh.dtcs.length} FAULTS`,
+        30, 1058, 12, pal.mid, '600', 'left', true);
+
+    /* Wireframe Climate */
+    card(16, 1102, 768, 136, 12, null, pal.dim, 1.2);
+    txt('DRIVER CLIMATE', 32, 1114, 11, pal.mid, '600');
+    wireBtn(32, 1140, 46, 46, '-', pal.mid, 20, () => { veh.drvTemp = Math.max(60, veh.drvTemp - 1); });
+    txt(`${veh.drvTemp}°`, 125, 1146, 30, pal.hi, '700', 'center', true);
+    wireBtn(172, 1140, 46, 46, '+', pal.mid, 20, () => { veh.drvTemp = Math.min(85, veh.drvTemp + 1); });
+
+    const vmodes = ['Face', 'Bi-Lvl', 'Floor', 'Flr+Def'];
+    txt(`BLOWER FAN ${veh.fan}/7  •  AIR: ${vmodes[veh.ventMode]}`, 400, 1114, 11, pal.mid, '600', 'center');
+    wireBtn(260, 1140, 50, 46, '-', pal.mid, 20, () => { veh.fan = Math.max(0, veh.fan - 1); veh.auto = false; });
+    for (let f = 0; f < 7; f++) card(322 + f * 22, 1146, 16, 34, 3, null, f < veh.fan ? pal.hi : pal.dim, 1.2);
+    wireBtn(488, 1140, 50, 46, '+', pal.mid, 20, () => { veh.fan = Math.min(7, veh.fan + 1); veh.auto = false; });
+
+    txt('PASSENGER CLIMATE', 582, 1114, 11, pal.mid, '600');
+    wireBtn(582, 1140, 46, 46, '-', pal.mid, 20, () => { veh.pasTemp = Math.max(60, veh.pasTemp - 1); });
+    txt(`${veh.pasTemp}°`, 675, 1146, 30, pal.hi, '700', 'center', true);
+    wireBtn(722, 1140, 46, 46, '+', pal.mid, 20, () => { veh.pasTemp = Math.min(85, veh.pasTemp + 1); });
+
+    txt('Physical SCREEN OFF (1/2): Reduced-Brightness Wireframe  •  Press SCREEN OFF again to turn panel off',
+        400, 1204, 11, pal.mid, '500', 'center');
+  }
+
+  /* ---------- Full 12.1" Portrait Phone Mirroring Demo ---------- */
+  function drawMirrorMode(tSec) {
+    ctx.fillStyle = '#070A0F'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#0E141F'; ctx.fillRect(0, 0, W, 46);
+    ctx.fillStyle = COL.PURPLE; ctx.fillRect(0, 46, W, 2);
+    btn(12, 8, 112, 30, '◀ Master', true, COL.CRIMSON, 13, () => { ds.profile = 'MASTER'; });
+    txt('12.1" FULL-PORTRAIT MIRROR  •  iPhone 16 Pro (60 FPS NEON)', 400, 15, 13, COL.TEXT, '700', 'center');
+    txt('60 FPS', 782, 15, 13, COL.GREEN, '700', 'right', true);
+
+    /* Simulated crisp full-portrait iOS screen utilizing 100% of 800x1232 canvas */
+    const grad = ctx.createLinearGradient(0, 48, W, H);
+    grad.addColorStop(0, '#0F172A'); grad.addColorStop(0.5, '#1E1B4B'); grad.addColorStop(1, '#090D16');
+    ctx.fillStyle = grad; ctx.fillRect(0, 48, W, H - 48);
+
+    const now = new Date();
+    const hh = String(now.getHours() % 12 || 12), mm = String(now.getMinutes()).padStart(2, '0');
+    txt(`${hh}:${mm}`, 400, 120, 92, '#FFFFFF', '800', 'center');
+    txt('iPhone Full-Portrait AirPlay / Android USB Mirror Active', 400, 232, 18, '#A5B4FC', '600', 'center');
+    txt('Zero black bars • 100% 800×1280 portrait fill • 16.6ms locked 60 FPS', 400, 264, 14, COL.MUTED, '500', 'center');
+
+    const apps = [
+      ['Maps', '#22C55E'], ['Spotify', '#16A34A'], ['Messages', '#3B82F6'], ['Phone', '#10B981'],
+      ['YouTube', '#EF4444'], ['Waze', '#38BDF8'], ['Podcasts', '#8B5CF6'], ['Weather', '#0EA5E9'],
+    ];
+    apps.forEach(([nm, c], i) => {
+      const col = i % 4, row = Math.floor(i / 4);
+      const ax = 120 + col * 150, ay = 360 + row * 155;
+      card(ax, ay, 110, 110, 26, c, '#FFFFFF33', 1.5);
+      txt(nm[0], ax + 55, ay + 28, 46, '#FFFFFF', '800', 'center');
+      txt(nm, ax + 55, ay + 120, 14, '#E2E8F0', '600', 'center');
+      addHit(ax, ay, 110, 110, () => showToast(`Forwarded HID Touch -> iPhone ${nm}`));
+    });
+
+    /* Live Moving 60fps Video Test Banner proving zero frame drops */
+    card(60, 740, 680, 390, 20, '#0B1018', COL.PURPLE, 1.5);
+    txt('LIVE 60 FPS H.264 PORTRAIT STREAM DEMO', 400, 766, 15, COL.PURPLE, '700', 'center');
+    const bx = 110 + ((Math.sin(tSec * 2.2) + 1) * 0.5) * 520;
+    ctx.beginPath(); ctx.arc(bx, 930, 38, 0, Math.PI * 2);
+    ctx.fillStyle = COL.CYAN; ctx.fill();
+    txt('60Hz', bx, 922, 16, '#070A0F', '800', 'center');
+    txt('Tap anywhere on screen to send native HID touch back to phone', 400, 1086, 13, COL.MUTED, '500', 'center');
+  }
+
+  /* ---------- Modals: Auto-Cam, Search, Edit (Layout + SWC/Wi-Fi), OBD-II ---------- */
+  function drawAutoCamModal(tSec) {
+    const isRev = veh.gear === 'R';
+    const isL = !isRev && veh.blinker === 1;
+    const accent = isRev ? COL.RED : COL.AMBER;
+    ctx.fillStyle = '#06090F'; ctx.fillRect(0, 48, W, H - 48);
+    card(16, 152, 768, 516, 16, '#0B1018', accent, 1.8);
+
+    if (isRev) {
+      ctx.beginPath(); ctx.arc(40, 180, 7, 0, Math.PI * 2); ctx.fillStyle = COL.RED; ctx.fill();
+      txt(ds.autocamHitch ? 'REVERSE  •  HITCH ZOOM 16:9' : 'REVERSE BACKUP CAMERA  •  16:9', 56, 169, 19, COL.TEXT, '700');
+      btn(546, 162, 114, 34, ds.autocamHitch ? 'Wide Rear' : 'Hitch Zoom', ds.autocamHitch, COL.AMBER, 13, () => { ds.autocamHitch = !ds.autocamHitch; });
+      btn(668, 162, 100, 34, 'Save Clip', false, COL.RED, 13, () => showToast('REVERSE DVR CLIP LOCKED (60S)'));
+      drawCamFeed(24, 206, 752, 423, ds.autocamHitch ? 'HITCH' : 'REAR', tSec);
+    } else {
+      const pulse = (Math.floor(tSec * 3) & 1) === 0;
+      ctx.beginPath(); ctx.arc(40, 180, 7, 0, Math.PI * 2); ctx.fillStyle = pulse ? COL.AMBER : '#55360A'; ctx.fill();
+      txt(isL ? 'LEFT BLIND-SPOT CAMERA  •  TURN SIGNAL' : 'RIGHT BLIND-SPOT CAMERA  •  TURN SIGNAL', 56, 169, 19, COL.AMBER, '700');
+      btn(668, 162, 100, 34, 'Dismiss', false, COL.BORDER_HI, 13, () => { ds.autocamDismissed = true; });
+      drawCamFeed(24, 206, 752, 423, isL ? 'BLIND_L' : 'BLIND_R', tSec);
+    }
+
+    ctx.fillStyle = 'rgba(7,10,15,0.82)'; ctx.fillRect(24, 597, 752, 32);
+    txt(isRev ? 'AUTO REVERSE ACTIVE  •  STEERING GUIDELINES LIVE' : 'AUTO BLIND-SPOT MODAL  •  CLOSES WHEN SIGNAL CANCELS', 38, 606, 12, accent, '700');
+    txt(`GEAR ${veh.gear}  •  ${veh.speed} MPH  •  STEER ${veh.steer >= 0 ? '+' : ''}${veh.steer}°`, 762, 606, 12, COL.CYAN, '700', 'right', true);
+    txt(isRev ? 'Shift out of Reverse (R) to return automatically to Master Dashboard' : 'Cancel turn signal stalk to close automatically', 400, 642, 12, COL.MUTED, '500', 'center');
+  }
+
+  function drawSearchModal() {
+    ctx.fillStyle = '#070B12'; ctx.fillRect(0, 48, W, H - 48);
+    const mx = 30, my = 86, mw = 740, mh = 930;
+    card(mx, my, mw, mh, 18, '#0F1622', COL.CYAN, 1.5);
+    txt('Offline Navigation Search', mx + 24, my + 18, 22, COL.TEXT, '700');
+    txt(`Instant local search across Oklahoma City .rmap (${nav.shardKb} KB, ${nav.edgeCount.toLocaleString()} roads) • Zero cellular`, mx + 24, my + 48, 12, COL.MUTED, '500');
+    btn(mx + mw - 102, my + 16, 78, 36, 'Close', true, COL.BLUE, 14, () => { ds.searchModal = false; });
+
+    const qy = my + 78;
+    card(mx + 24, qy, mw - 144, 48, 10, COL.CARD_DARK, COL.CYAN);
+    if (ds.searchQuery) txt(ds.searchQuery + '_', mx + 40, qy + 13, 20, COL.TEXT, '700');
+    else txt('Tap keys to search OKC roads/places (e.g. BROADWAY, ROBINSON, I-40)...', mx + 40, qy + 16, 14, COL.MUTED, '500');
+    btn(mx + mw - 110, qy, 86, 48, 'Clear', false, COL.AMBER, 14, () => { ds.searchQuery = ''; ds.searchResults = searchOffline(''); });
+
+    const ry = qy + 62;
+    txt(`OFFLINE MATCHES (${ds.searchResults.length})  •  TAP TO ROUTE VIA A*`, mx + 24, ry, 13, COL.CYAN, '700');
+    ds.searchResults.forEach((r, i) => {
+      const y = ry + 22 + i * 58;
+      card(mx + 24, y, mw - 48, 50, 10, COL.CARD_HI, COL.BORDER_HI);
+      card(mx + 36, y + 12, 62, 26, 6, r.isPoi ? COL.CRIMSON : COL.BLUE, null);
+      txt(r.isPoi ? 'PLACE' : 'ROAD', mx + 67, y + 19, 11, '#FFFFFF', '700', 'center');
+      txt(r.name, mx + 112, y + 16, 16, COL.TEXT, '700');
+      txt(`${r.distMi.toFixed(1)} mi  •  Go`, mx + mw - 38, y + 18, 13, COL.CYAN, '600', 'right', true);
+      addHit(mx + 24, y, mw - 48, 50, () => {
+        routeToNode(r.nodeId, r.name, ds.navTopo);
+        ds.searchModal = false;
+        showToast(`Routed to ${r.name} (${nav.lastRouteMs.toFixed(1)} ms A*)`);
+      });
+    });
+
+    const rows = ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'];
+    const ky0 = my + mh - 320, kw = 64, kh = 58, kgap = 6;
+    rows.forEach((row, r) => {
+      const rw = row.length * kw + (row.length - 1) * kgap;
+      const kx = mx + (mw - rw) / 2, ky = ky0 + r * (kh + 10);
+      for (let c = 0; c < row.length; c++) {
+        const bx = kx + c * (kw + kgap), ch = row[c];
+        btn(bx, ky, kw, kh, ch, false, COL.BORDER_HI, 20, () => {
+          if (ds.searchQuery.length < 24) { ds.searchQuery += ch; ds.searchResults = searchOffline(ds.searchQuery); }
+        });
+      }
+    });
+    const kb = ky0 + 3 * (kh + 10);
+    '123456'.split('').forEach((ch, c) => {
+      btn(mx + 26 + c * 54, kb, 48, 52, ch, false, COL.BORDER, 17, () => {
+        if (ds.searchQuery.length < 24) { ds.searchQuery += ch; ds.searchResults = searchOffline(ds.searchQuery); }
+      });
+    });
+    btn(mx + 356, kb, 224, 52, 'SPACE', false, COL.BORDER_HI, 15, () => {
+      if (ds.searchQuery.length < 24) { ds.searchQuery += ' '; ds.searchResults = searchOffline(ds.searchQuery); }
+    });
+    btn(mx + 588, kb, 126, 52, 'BKSP', true, '#7F1D1D', 15, () => {
+      ds.searchQuery = ds.searchQuery.slice(0, -1); ds.searchResults = searchOffline(ds.searchQuery);
+    });
+  }
+
+  function drawEditModal() {
+    ctx.fillStyle = '#060A10'; ctx.fillRect(0, 48, W, H - 48);
+    const mx = 52, my = 96, mw = 696, mh = 910;
+    card(mx, my, mw, mh, 18, '#101723', COL.CYAN, 1.5);
+    txt('RamOS Settings & Controls', mx + 26, my + 20, 22, COL.TEXT, '700');
+    btn(mx + mw - 278, my + 16, 118, 34, 'Layout', ds.editTab === 0, COL.CYAN, 13, () => { ds.editTab = 0; });
+    btn(mx + mw - 152, my + 16, 128, 34, 'Wheel & Wi-Fi', ds.editTab === 1, COL.CYAN, 13, () => { ds.editTab = 1; });
+
+    if (ds.editTab === 0) {
+      txt('Enable only the modules you want — layout reflows automatically', mx + 26, my + 52, 13, COL.MUTED, '500');
+      const items = [
+        ['Always-On Camera', '16:9 Rear / Hitch / Cargo / 360 live view', 'modCamera'],
+        ['Turn-Signal Blind Spot', 'Auto-pop 16:9 Blind-Spot modal on Left/Right blink', 'blindspotAutopop'],
+        ['Vector Navigation', 'Hero 60 FPS offline OKC OSM map, A* & search', 'modNav'],
+        ['Truck Telemetry', 'Trans temp, oil PSI, 4-corner TPMS, horizon', 'modTelem'],
+        ['Media & Radio', 'BT / FM / SiriusXM / USB FLAC + volume', 'modMedia'],
+        ['Dual-Zone Climate', 'HVAC temps, fan, seat heat & seat vent', 'modClimate'],
+        ['Dashcam DVR Loop', 'Continuous camera recording + Clip lock', 'dvrEnabled'],
+      ];
+      items.forEach(([nm, desc, key], i) => {
+        const iy = my + 84 + i * 82;
+        card(mx + 24, iy, mw - 48, 70, 12, COL.CARD_DARK, ds[key] ? COL.GREEN : COL.BORDER);
+        txt(nm, mx + 42, iy + 14, 16, COL.TEXT, '700');
+        txt(desc, mx + 42, iy + 39, 12, COL.MUTED, '500');
+        btn(mx + mw - 146, iy + 13, 104, 44, ds[key] ? 'Enabled' : 'Hidden', ds[key], COL.GREEN, 14, () => { ds[key] = !ds[key]; });
+      });
+      const py = my + 694;
+      txt('Quick Layout Presets', mx + 26, py - 22, 12, COL.MUTED, '600');
+      btn(mx + 24, py, 154, 46, 'All-in-One', false, COL.CRIMSON, 14, () => setProfile('MASTER'));
+      btn(mx + 188, py, 154, 46, 'Tow / Haul', false, COL.AMBER, 14, () => setProfile('TOW'));
+      btn(mx + 352, py, 154, 46, 'Off-Road', false, COL.GREEN, 14, () => setProfile('OFFRD'));
+      btn(mx + 516, py, 156, 46, 'Minimal', false, COL.CYAN, 14, () => {
+        ds.modCamera = ds.modMedia = false; ds.modNav = ds.modTelem = ds.modClimate = true; ds.editModal = false;
+      });
+    } else {
+      txt('Remap 2019 Ram 1500 CAN-IHS Steering-Wheel buttons + Home Wi-Fi sync', mx + 26, my + 52, 13, COL.MUTED, '500');
+      const sy = my + 86;
+      txt('Steering-Wheel Button Remapping (Tap Action to Cycle)', mx + 26, sy, 15, COL.CYAN, '700');
+      const swcRows = [
+        ['VR Voice Button (Short Press)', 'Left thumbpad voice key — quick press'],
+        ['VR Voice Button (Long Press)', 'Left thumbpad voice key — hold 0.6s'],
+        ['Phone Answer/End (Long Press)', 'Left thumbpad phone key — hold 0.6s'],
+        ['Back-Left Center / Source (Long)', 'Rear-of-wheel audio source button — hold'],
+        ['Back-Right Center / Mute (Long)', 'Rear-of-wheel volume mute button — hold'],
+      ];
+      swcRows.forEach(([nm, desc], i) => {
+        const iy = sy + 28 + i * 76;
+        card(mx + 24, iy, mw - 48, 66, 11, COL.CARD_DARK, COL.BORDER_HI);
+        txt(nm, mx + 40, iy + 13, 15, COL.TEXT, '700');
+        txt(desc, mx + 40, iy + 37, 12, COL.MUTED, '500');
+        card(mx + mw - 198, iy + 12, 158, 42, 9, COL.CARD_HI, COL.CYAN);
+        txt(SWC_ACTIONS[ds.swcMap[i]], mx + mw - 119, iy + 26, 13, COL.CYAN, '700', 'center');
+        addHit(mx + mw - 198, iy + 12, 158, 42, () => {
+          ds.swcMap[i] = (ds.swcMap[i] + 1) % SWC_ACTIONS.length;
+        });
+      });
+      const wy = sy + 28 + 5 * 76 + 18;
+      txt('Home Wi-Fi & Driveway Auto-Sync (VP4R QCA WCNSS)', mx + 26, wy, 15, COL.GREEN, '700');
+      card(mx + 24, wy + 28, mw - 48, 156, 12, COL.CARD_DARK, COL.GREEN);
+      ctx.beginPath(); ctx.arc(mx + 46, wy + 56, 6, 0, Math.PI * 2); ctx.fillStyle = COL.GREEN; ctx.fill();
+      txt('Home Wi-Fi Connected  •  Driveway Mode', mx + 62, wy + 47, 16, COL.TEXT, '700');
+      txt('Auto-pulls incremental Geofabrik US OSM state deltas when parked at home', mx + 42, wy + 76, 13, COL.MUTED, '500');
+      txt(`Oklahoma OKC loaded (${nav.shardKb} KB)  •  VP4R /navi_map: 17.6 GB (Full 50-State Ready)`, mx + 42, wy + 100, 12, COL.CYAN, '600', 'left', true);
+      txt('Also backs up locked Dashcam DVR clips & OBD-II trip logs to home LAN', mx + 42, wy + 126, 12, '#86EFAC', '500');
+      btn(mx + mw - 186, wy + 42, 144, 42, 'Sync Maps Now', true, COL.GREEN, 13, () => showToast('Home Wi-Fi Sync: Oklahoma + US OSM Shards Up To Date'));
+    }
+    btn(mx + (mw - 220) / 2, my + mh - 68, 220, 48, 'Done', true, COL.BLUE, 18, () => { ds.editModal = false; });
+  }
+
+  function drawObdModal(tSec) {
+    ctx.fillStyle = '#060A10'; ctx.fillRect(0, 48, W, H - 48);
+    const mx = 42, my = 86, mw = 716, mh = 1090;
+    card(mx, my, mw, mh, 18, '#0F1622', COL.CYAN, 1.5);
+    txt('OBD-II Diagnostics', mx + 26, my + 22, 24, COL.TEXT, '700');
+    card(mx + 26, my + 56, 300, 26, 7, '#0C2336', COL.CYAN);
+    txt('Read-Only Mode  •  No SGW Bypass Required', mx + 38, my + 63, 12, COL.CYAN, '600');
+    btn(mx + mw - 216, my + 24, 102, 40, 'Scan Now', true, COL.BLUE, 14, () => showToast('OBD-II Read Scan Complete'));
+    btn(mx + mw - 104, my + 24, 80, 40, 'Close', false, COL.CRIMSON, 14, () => { ds.obdModal = false; });
+
+    let cy = my + 102;
+    txt('Diagnostic Trouble Codes (Mode 03 / 07)', mx + 26, cy, 15, COL.TEXT, '700');
+    txt(`${veh.dtcs.length} Active`, mx + mw - 26, cy + 2, 12, veh.dtcs.length ? COL.RED : COL.GREEN, '700', 'right', true);
+    cy += 28;
+    if (!veh.dtcs.length) {
+      card(mx + 24, cy, mw - 48, 74, 12, '#0B2419', COL.GREEN);
+      txt('No Active or Pending Fault Codes', mx + 44, cy + 16, 17, COL.GREEN, '700');
+      txt('PCM, TCM, ABS & BCM report healthy (click "Inject 2 DTCs" in controls to test)', mx + 44, cy + 44, 12, '#86EFAC', '500');
+      cy += 92;
+    } else {
+      veh.dtcs.forEach((d) => {
+        card(mx + 24, cy, mw - 48, 76, 12, '#2B1317', COL.RED);
+        txt(d.code, mx + 42, cy + 12, 22, COL.RED, '800', 'left', true);
+        txt(`${d.type} • ${d.mod}`, mx + 148, cy + 18, 12, COL.AMBER, '700', 'left', true);
+        txt(d.desc, mx + 42, cy + 46, 13, COL.TEXT, '500');
+        cy += 86;
+      });
+    }
+
+    cy += 16;
+    txt('Live Powertrain PIDs (Mode 01)', mx + 26, cy, 15, COL.TEXT, '700');
+    cy += 28;
+    const pids = [
+      ['Short-Term Trim B1', `${(1.6 + 0.4 * Math.sin(tSec)).toFixed(1)}%`, COL.CYAN],
+      ['Long-Term Trim B1', '-2.3%', COL.CYAN],
+      ['Timing Advance', `+${(14.5 + 1.2 * Math.cos(tSec * 0.6)).toFixed(1)}°`, COL.GREEN],
+      ['Calculated Load', `${Math.round(34 + 6 * Math.sin(tSec * 0.4))}%`, COL.BLUE],
+      ['Intake Air Temp', '84°F', COL.TEXT],
+      ['Manifold (MAP)', '11.2 psi', COL.CYAN],
+      ['Air / Fuel Ratio', '14.7:1', COL.GREEN],
+      ['Knock Retard', '0.0°', COL.GREEN],
+    ];
+    const pw = (mw - 48 - 30) / 4;
+    pids.forEach(([n, v, c], i) => {
+      const px = mx + 24 + (i % 4) * (pw + 10), py = cy + Math.floor(i / 4) * 84;
+      card(px, py, pw, 74, 10, COL.CARD_DARK, COL.BORDER);
+      txt(n, px + 12, py + 12, 11, COL.MUTED, '600');
+      txt(v, px + 12, py + 34, 21, c, '700', 'left', true);
+    });
+    cy += 186;
+
+    txt('Emissions I/M Readiness Monitors', mx + 26, cy, 15, COL.TEXT, '700');
+    cy += 28;
+    const mons = ['Misfire', 'Fuel Sys', 'Catalyst', 'EVAP', 'O2 Sensor', 'EGR / VVT'];
+    const rw = (mw - 48 - 20) / 3;
+    mons.forEach((m, i) => {
+      const rx = mx + 24 + (i % 3) * (rw + 10), ry = cy + Math.floor(i / 3) * 48;
+      const warn = veh.dtcs.length > 0 && (i === 0 || i === 3);
+      card(rx, ry, rw, 38, 9, warn ? '#36240B' : '#0B2419', warn ? COL.AMBER : COL.GREEN);
+      txt(m, rx + 14, ry + 12, 13, COL.TEXT, '700');
+      txt(warn ? 'CHECK' : 'READY', rx + rw - 14, ry + 13, 12, warn ? COL.AMBER : COL.GREEN, '700', 'right', true);
+    });
+    card(mx + 24, my + mh - 66, mw - 48, 44, 10, COL.CARD_DARK, COL.BORDER);
+    txt('Read-Only Diagnostics active  •  DTC Clear unlocks automatically if 12+8 SGW bypass is attached',
+        mx + mw / 2, my + mh - 50, 12, COL.MUTED, '500', 'center');
+  }
+
+  /* ---------- Master Dashboard Composite Render (800x1280) ---------- */
+  function render(tSec) {
+    ds.hits = [];
+
+    if (ds.dispMode === 'OFF') {
+      ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, W, H);
+      addHit(0, 0, W, H, wakeNormal);
+      return;
+    }
+    if (ds.dispMode === 'STEALTH') { drawStealth(); return; }
+    if (ds.profile === 'MIRROR') { drawMirrorMode(tSec); return; }
+
+    ctx.fillStyle = COL.BG; ctx.fillRect(0, 0, W, H);
+
+    /* Top Status & Profile Bar */
+    ctx.fillStyle = '#0E141F'; ctx.fillRect(0, 0, W, 46);
+    ctx.fillStyle = COL.CRIMSON; ctx.fillRect(0, 46, W, 2);
+    txt('RAMOS', 14, 11, 22, COL.CRIMSON, '800');
+    txt(`${veh.extTemp}°F`, 112, 15, 15, COL.MUTED, '600', 'left', true);
+
+    btn(168, 8, 82, 30, 'Master', ds.profile === 'MASTER' && !ds.editModal, COL.CRIMSON, 13, () => setProfile('MASTER'));
+    btn(256, 8, 66, 30, 'Tow', ds.profile === 'TOW' && !ds.editModal, COL.AMBER, 13, () => setProfile('TOW'));
+    btn(328, 8, 78, 30, 'Off-Rd', ds.profile === 'OFFRD' && !ds.editModal, COL.GREEN, 13, () => setProfile('OFFRD'));
+    btn(412, 8, 82, 30, 'Mirror', ds.profile === 'MIRROR', COL.PURPLE, 13, () => { ds.profile = 'MIRROR'; ds.editModal = ds.obdModal = ds.searchModal = false; });
+    btn(500, 8, 64, 30, 'Edit', ds.editModal, COL.CYAN, 13, () => { ds.editModal = !ds.editModal; ds.obdModal = ds.searchModal = false; });
+
+    txt(`${Math.round(ds.fps)} FPS`, 578, 8, 14, COL.GREEN, '700', 'left', true);
+    txt(`${ds.renderMs.toFixed(1)}ms  OKC OSM`, 578, 26, 11, COL.MUTED, '600', 'left', true);
+    ctx.beginPath(); ctx.arc(728, 23, 5, 0, Math.PI * 2); ctx.fillStyle = COL.GREEN; ctx.fill();
+    txt('CAN', 739, 16, 13, COL.GREEN, '700');
+
+    /* Priority Safety Modals & Full Modals */
+    const wantRev = veh.gear === 'R';
+    const wantBs = !wantRev && ds.blindspotAutopop && veh.blinker !== 0 && !ds.autocamDismissed;
+    if (wantRev || wantBs) { drawAutoCamModal(tSec); return; }
+    if (ds.searchModal) { drawSearchModal(); return; }
+    if (ds.editModal) { drawEditModal(); return; }
+    if (ds.obdModal) { drawObdModal(tSec); return; }
+
+    /* Dynamic Auto-Reflow Layout */
+    const pad = 10, fullW = W - 20;
+    let curY = 56;
+    const availBot = H - pad;
+    const climH = ds.modClimate ? 152 : 0;
+    const workH = availBot - curY - (ds.modClimate ? climH + pad : 0);
+
+    const drawNavCard = (x, y, w, h) => {
+      card(x, y, w, h, 14, ds.navTopo ? '#0E1813' : '#0B121D', COL.BORDER);
+      txt(ds.navTopo ? 'Topo Nav' : 'Navigation', x + 14, y + 11, 16, COL.CYAN, '700');
+      if (nav.loaded) txt(`${nav.edgeCount.toLocaleString()} roads • OKC`, x + 114, y + 14, 12, COL.MUTED, '500');
+      btn(x + w - 384, y + 6, 64, 26, 'Search', ds.searchModal, COL.CYAN, 12, () => {
+        ds.searchModal = true; ds.searchResults = searchOffline(ds.searchQuery);
+      });
+      btn(x + w - 314, y + 6, 62, 26, 'Dest', false, COL.CRIMSON, 12, () => {
+        selectDestination(nav.destPoiIdx + 1, ds.navTopo);
+        showToast(`Routed to ${nav.destName} (${nav.lastRouteMs.toFixed(1)} ms A*)`);
+      });
+      btn(x + w - 246, y + 6, 54, 26, nav.headingUp ? 'Hdg' : 'N-Up', nav.headingUp, COL.CYAN, 12, () => { nav.headingUp = !nav.headingUp; });
+      btn(x + w - 186, y + 6, 52, 26, ds.navTopo ? 'Road' : 'Topo', ds.navTopo, COL.GREEN, 12, () => {
+        ds.navTopo = !ds.navTopo; selectDestination(nav.destPoiIdx, ds.navTopo);
+      });
+      btn(x + w - 128, y + 6, 32, 26, '-', false, COL.CYAN, 16, () => { ds.navZoom = Math.max(1, ds.navZoom - 1); });
+      btn(x + w - 92,  y + 6, 32, 26, '+', false, COL.CYAN, 16, () => { ds.navZoom = Math.min(4, ds.navZoom + 1); });
+      btn(x + w - 54,  y + 6, 46, 26, ds.navExpanded ? 'Min' : 'Exp', ds.navExpanded, COL.BLUE, 12, () => { ds.navExpanded = !ds.navExpanded; ds.camExpanded = false; });
+      drawRealMap(x + 6, y + 38, w - 12, h - 44, null);
+    };
+
+    const drawCamCard = (x, y, w, h) => {
+      card(x, y, w, h, 14, '#0B1018', COL.BORDER);
+      const names = ['Rear Cam', 'Hitch Cam', 'Cargo Bed', '360 View'];
+      const modes = ['REAR', 'HITCH', 'REAR', '360'];
+      ctx.beginPath(); ctx.arc(x + 16, y + 18, 4, 0, Math.PI * 2); ctx.fillStyle = COL.RED; ctx.fill();
+      txt(names[ds.camAngle], x + 26, y + 10, 15, COL.TEXT, '700');
+      if (ds.dvrEnabled) btn(x + w - 164, y + 6, 48, 24, 'Clip', false, COL.RED, 12, () => showToast('DASHCAM CLIP LOCKED (LAST 60S SAVED)'));
+      btn(x + w - 110, y + 6, 52, 24, 'View', false, COL.CYAN, 12, () => { ds.camAngle = (ds.camAngle + 1) % 4; });
+      btn(x + w - 52,  y + 6, 44, 24, ds.camExpanded ? 'Min' : 'Exp', ds.camExpanded, COL.BLUE, 12, () => { ds.camExpanded = !ds.camExpanded; ds.navExpanded = false; });
+      const vx = x + 6, vy = y + 36, vw = w - 12, vh = h - 42;
+      drawCamFeed(vx, vy, vw, vh, modes[ds.camAngle], tSec);
+      ctx.fillStyle = 'rgba(7,10,15,0.78)'; ctx.fillRect(vx, vy + vh - 24, vw, 24);
+      txt(ds.dvrEnabled ? 'LIVE  •  DVR REC' : 'ALWAYS-ON LIVE', vx + 8, vy + vh - 18, 11, ds.dvrEnabled ? COL.RED : COL.GREEN, '700');
+      txt(`STEER ${veh.steer >= 0 ? '+' : ''}${veh.steer}°`, vx + vw - 8, vy + vh - 18, 11, COL.AMBER, '600', 'right', true);
+    };
+
+    const drawMediaCard = (x, y, w, h) => {
+      card(x, y, w, h, 14, COL.CARD, COL.BORDER);
+      const tr = TRACKS[ds.mediaIdx];
+      btn(x + 14, y + 12, 86, 26, tr.src, true, tr.col, 12, () => { ds.mediaIdx = (ds.mediaIdx + 1) % TRACKS.length; });
+      /* Live animated EQ bars */
+      for (let i = 0; i < 6; i++) {
+        const bh = ds.mediaPlaying ? (6 + Math.abs(Math.sin(tSec * 4.5 + i * 1.1)) * 18) : 4;
+        ctx.fillStyle = i % 2 === 0 ? COL.CRIMSON : COL.CYAN;
+        ctx.fillRect(x + w - 82 + i * 11, y + 34 - bh, 6, bh);
+      }
+      txt(tr.t, x + 14, y + 48, 20, COL.TEXT, '700');
+      txt(tr.a, x + 14, y + 74, 13, COL.MUTED, '500');
+      bar(x + 14, y + 96, w - 28, 6, (tSec * 0.04) % 1, COL.CYAN, '#1E293B');
+
+      const bw = Math.floor((w - 44) / 3);
+      btn(x + 14, y + 112, bw, 46, '◀◀', false, COL.BORDER_HI, 16, () => { ds.mediaIdx = (ds.mediaIdx + 3) % 4; });
+      btn(x + 22 + bw, y + 112, bw, 46, ds.mediaPlaying ? '❚❚' : '▶', ds.mediaPlaying, COL.GREEN, 16, () => { ds.mediaPlaying = !ds.mediaPlaying; });
+      btn(x + 30 + bw * 2, y + 112, bw, 46, '▶▶', false, COL.BORDER_HI, 16, () => { ds.mediaIdx = (ds.mediaIdx + 1) % 4; });
+
+      txt('Master Volume', x + 14, y + 168, 12, COL.MUTED, '600');
+      txt(String(ds.mediaVol), x + w - 14, y + 167, 14, COL.TEXT, '700', 'right', true);
+      bar(x + 14, y + 186, w - 28, 6, ds.mediaVol / 38, COL.CRIMSON, '#1E293B');
+      const vw = Math.floor((w - 36) / 2);
+      btn(x + 14, y + 200, vw, 30, 'Vol -', false, COL.BORDER_HI, 13, () => { ds.mediaVol = Math.max(0, ds.mediaVol - 1); });
+      btn(x + 22 + vw, y + 200, vw, 30, 'Vol +', false, COL.BORDER_HI, 13, () => { ds.mediaVol = Math.min(38, ds.mediaVol + 1); });
+    };
+
+    const drawTelemCard = (x, y, w, h) => {
+      card(x, y, w, h, 14, COL.CARD, COL.BORDER);
+      txt('2019 Ram 1500 Telemetry', x + 14, y + 11, 15, COL.TEXT, '700');
+      txt(`4WD ${veh.drivetrain}  •  Trailer Gain ${veh.trlGain.toFixed(1)}`, x + w - 14, y + 13, 12, COL.CYAN, '600', 'right', true);
+
+      const cy = y + 36, lx = x + 12;
+      card(lx, cy, 56, 66, 10, COL.CARD_DARK, COL.CRIMSON, 1.5);
+      txt(veh.gear, lx + 28, cy + 14, 36, COL.TEXT, '700', 'center', true);
+      txt(String(veh.speed), lx + 68, cy + 2, 40, COL.TEXT, '700', 'left', true);
+      txt('MPH', lx + 134, cy + 20, 14, COL.MUTED, '700');
+      txt(`${veh.rpm} RPM`, lx + 68, cy + 46, 14, COL.CYAN, '600', 'left', true);
+      bar(lx, cy + 74, 204, 10, veh.rpm / 6000, veh.rpm > 4800 ? COL.RED : COL.CYAN, '#1E293B');
+      txt('0     1.5k    3k     4.5k    6k', lx, cy + 89, 10, COL.MUTED, '500', 'left', true);
+      txt(`Tow/Haul: ${veh.towHaul ? 'Active' : 'Off'}`, lx, cy + 108, 12, veh.towHaul ? COL.AMBER : COL.MUTED, '600');
+
+      const hasD = veh.dtcs.length > 0;
+      card(lx, cy + 130, 204, 34, 8, hasD ? '#3D161A' : '#0B2419', hasD ? COL.RED : COL.GREEN);
+      txt(`OBD-II: ${veh.dtcs.length} Faults`, lx + 12, cy + 140, 13, hasD ? '#FCA5A5' : '#86EFAC', '700');
+      txt(hasD ? 'Inspect' : 'Read', lx + 194, cy + 141, 11, hasD ? COL.AMBER : COL.MUTED, '600', 'right');
+      addHit(lx, cy + 130, 204, 34, () => { ds.obdModal = true; });
+
+      const mx = lx + 216, cw = 158, ch = 84;
+      const drawStat = (sx, sy, lbl, val, frac, col) => {
+        card(sx, sy, cw, ch, 10, COL.CARD_DARK, COL.BORDER);
+        txt(lbl, sx + 12, sy + 9, 12, COL.MUTED, '600');
+        txt(val, sx + 12, sy + 28, 25, col, '700', 'left', true);
+        bar(sx + 12, sy + ch - 14, cw - 24, 6, frac, col, '#1E293B');
+      };
+      drawStat(mx, cy, 'Trans Temp', `${veh.trans}°F`, (veh.trans - 100) / 140, COL.GREEN);
+      drawStat(mx + cw + 10, cy, 'Oil Pressure', `${veh.oilPsi} PSI`, veh.oilPsi / 80, COL.CYAN);
+      drawStat(mx, cy + ch + 8, 'Coolant', `${veh.coolant}°F`, (veh.coolant - 100) / 150, COL.BLUE);
+      drawStat(mx + cw + 10, cy + ch + 8, 'Battery', `${veh.batt.toFixed(1)}V`, (veh.batt - 11) / 4, COL.GREEN);
+
+      const rx = mx + cw * 2 + 20, rw = x + w - rx - 12;
+      card(rx, cy, rw, ch, 10, COL.CARD_DARK, COL.BORDER);
+      txt('TPMS (PSI)', rx + rw / 2, cy + 7, 11, COL.MUTED, '600', 'center');
+      card(rx + rw / 2 - 14, cy + 25, 28, 48, 6, '#1E293B', '#475569');
+      txt(String(veh.tpms[0]), rx + 14, cy + 26, 15, COL.GREEN, '700', 'left', true);
+      txt(String(veh.tpms[1]), rx + rw - 14, cy + 26, 15, COL.GREEN, '700', 'right', true);
+      txt(String(veh.tpms[2]), rx + 14, cy + 54, 15, COL.GREEN, '700', 'left', true);
+      txt(String(veh.tpms[3]), rx + rw - 14, cy + 54, 15, COL.GREEN, '700', 'right', true);
+
+      const py = cy + ch + 8;
+      card(rx, py, rw, ch, 10, COL.CARD_DARK, COL.BORDER);
+      txt('Pitch & Roll', rx + rw / 2, py + 7, 11, COL.MUTED, '600', 'center');
+      const hcx = rx + rw / 2, hcy = py + 44;
+      const rad = veh.roll * Math.PI / 180;
+      ctx.strokeStyle = COL.AMBER; ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(hcx - Math.cos(rad) * 44, hcy - Math.sin(rad) * 44);
+      ctx.lineTo(hcx + Math.cos(rad) * 44, hcy + Math.sin(rad) * 44);
+      ctx.stroke();
+      ctx.beginPath(); ctx.arc(hcx, hcy, 3.5, 0, Math.PI * 2); ctx.fillStyle = '#FFFFFF'; ctx.fill();
+      txt(`P ${veh.pitch >= 0 ? '+' : ''}${veh.pitch}°`, rx + 12, py + 64, 11, COL.AMBER, '600', 'left', true);
+      txt(`R ${veh.roll >= 0 ? '+' : ''}${veh.roll}°`, rx + rw - 12, py + 64, 11, COL.AMBER, '600', 'right', true);
+    };
+
+    const drawSeatBtn = (x, y, w, h, lbl, lvl, col, fn) => {
+      card(x, y, w, h, 9, lvl > 0 ? (col === COL.CYAN ? '#0C2D3B' : '#3B1518') : COL.CARD_HI, lvl > 0 ? col : COL.BORDER);
+      txt(lbl, x + w / 2, y + 7, 12, COL.TEXT, '700', 'center');
+      for (let i = 0; i < 3; i++) {
+        card(x + w / 2 - 22 + i * 16, y + h - 12, 12, 4, 2, i < lvl ? col : '#263448', null);
+      }
+      addHit(x, y, w, h, fn);
+    };
+
+    const drawClimateCard = (x, y, w, h) => {
+      card(x, y, w, h, 14, COL.CARD, COL.BORDER);
+      ctx.fillStyle = COL.CRIMSON; ctx.fillRect(x + 14, y, w - 28, 2);
+      const cyc3 = v => (v === 0 ? 3 : v - 1);
+
+      /* Driver Climate */
+      txt('Driver Climate', x + 14, y + 10, 12, COL.CYAN, '600');
+      btn(x + 14, y + 32, 44, 42, '-', false, COL.BLUE, 22, () => { veh.drvTemp = Math.max(60, veh.drvTemp - 1); if (veh.sync) veh.pasTemp = veh.drvTemp; });
+      txt(`${veh.drvTemp}°`, x + 114, y + 36, 34, COL.TEXT, '700', 'center', true);
+      btn(x + 168, y + 32, 44, 42, '+', false, COL.CRIMSON, 22, () => { veh.drvTemp = Math.min(85, veh.drvTemp + 1); if (veh.sync) veh.pasTemp = veh.drvTemp; });
+      drawSeatBtn(x + 14, y + 84, 62, 54, 'Heat', veh.drvHeat, COL.RED, () => { veh.drvHeat = cyc3(veh.drvHeat); if (veh.drvHeat) veh.drvVent = 0; });
+      drawSeatBtn(x + 82, y + 84, 62, 54, 'Vent', veh.drvVent, COL.CYAN, () => { veh.drvVent = cyc3(veh.drvVent); if (veh.drvVent) veh.drvHeat = 0; });
+      btn(x + 150, y + 84, 62, 54, 'Wheel', veh.wheelHeat, COL.AMBER, 12, () => { veh.wheelHeat = !veh.wheelHeat; });
+
+      /* Center Blower Fan + Airflow + Mode Toggles */
+      const cx = x + 228, cw = w - 456;
+      const vmodes = ['Face', 'Bi-Lvl', 'Floor', 'Flr+Def'];
+      txt('Blower Fan', cx, y + 10, 12, COL.MUTED, '600');
+      btn(cx + cw - 110, y + 6, 110, 22, `Air: ${vmodes[veh.ventMode]}`, false, COL.CYAN, 11, () => { veh.ventMode = (veh.ventMode + 1) % 4; veh.auto = false; });
+      btn(cx, y + 32, 40, 42, '-', false, COL.CYAN, 22, () => { veh.fan = Math.max(0, veh.fan - 1); veh.auto = false; });
+      for (let f = 0; f < 7; f++) {
+        const bh = 12 + f * 4;
+        card(cx + 48 + f * 33, y + 72 - bh, 27, bh, 4, f < veh.fan ? COL.CYAN : '#1E293B', null);
+      }
+      btn(cx + cw - 40, y + 32, 40, 42, '+', false, COL.CYAN, 22, () => { veh.fan = Math.min(7, veh.fan + 1); veh.auto = false; });
+      const mw = Math.floor((cw - 12) / 3);
+      btn(cx, y + 84, mw, 26, 'Auto', veh.auto, COL.GREEN, 12, () => { veh.auto = !veh.auto; });
+      btn(cx + mw + 6, y + 84, mw, 26, 'A/C', veh.ac, COL.CYAN, 12, () => { veh.ac = !veh.ac; });
+      btn(cx + (mw + 6) * 2, y + 84, mw, 26, 'Sync', veh.sync, COL.BLUE, 12, () => { veh.sync = !veh.sync; if (veh.sync) veh.pasTemp = veh.drvTemp; });
+      btn(cx, y + 114, mw, 26, 'Fr Def', veh.defF, COL.AMBER, 12, () => { veh.defF = !veh.defF; });
+      btn(cx + mw + 6, y + 114, mw, 26, 'Rr Def', veh.defR, COL.AMBER, 12, () => { veh.defR = !veh.defR; });
+      btn(cx + (mw + 6) * 2, y + 114, mw, 26, 'Recirc', veh.recirc, COL.BLUE, 12, () => { veh.recirc = !veh.recirc; });
+
+      /* Passenger Climate */
+      const px = x + w - 212;
+      txt('Passenger Climate', px, y + 10, 12, COL.AMBER, '600');
+      btn(px, y + 32, 44, 42, '-', false, COL.BLUE, 22, () => { veh.pasTemp = Math.max(60, veh.pasTemp - 1); veh.sync = false; });
+      txt(`${veh.pasTemp}°`, px + 100, y + 36, 34, COL.TEXT, '700', 'center', true);
+      btn(px + 154, y + 32, 44, 42, '+', false, COL.CRIMSON, 22, () => { veh.pasTemp = Math.min(85, veh.pasTemp + 1); veh.sync = false; });
+      drawSeatBtn(px, y + 84, 96, 54, 'Seat Heat', veh.pasHeat, COL.RED, () => { veh.pasHeat = cyc3(veh.pasHeat); if (veh.pasHeat) veh.pasVent = 0; });
+      drawSeatBtn(px + 102, y + 84, 96, 54, 'Seat Vent', veh.pasVent, COL.CYAN, () => { veh.pasVent = cyc3(veh.pasVent); if (veh.pasVent) veh.pasHeat = 0; });
+    };
+
+    if (ds.modCamera && ds.camExpanded) {
+      const ch = Math.min(474, workH);
+      drawCamCard(pad, curY, fullW, ch); curY += ch + pad;
+      const rem = availBot - (ds.modClimate ? climH + pad : 0) - curY;
+      if (ds.modTelem && rem >= 180) { drawTelemCard(pad, curY, fullW, 224); curY += 234; }
+    } else if (ds.modNav && ds.navExpanded) {
+      drawNavCard(pad, curY, fullW, workH);
+    } else {
+      const hasMid = ds.modCamera || ds.modMedia;
+      const midH = ds.modCamera ? 240 : (ds.modMedia ? 240 : 0);
+      const telH = ds.modTelem ? 224 : 0;
+      let rows = 0, fixed = 0;
+      if (ds.modNav) rows++;
+      if (hasMid) { fixed += midH; rows++; }
+      if (ds.modTelem) { fixed += telH; rows++; }
+      const gaps = rows > 1 ? (rows - 1) * pad : 0;
+      const navH = ds.modNav ? (workH - fixed - gaps) : 0;
+
+      if (ds.modNav && navH > 100) { drawNavCard(pad, curY, fullW, navH); curY += navH + pad; }
+      if (hasMid) {
+        if (ds.modCamera && ds.modMedia) {
+          drawCamCard(pad, curY, 364, midH);
+          drawMediaCard(pad + 374, curY, fullW - 374, midH);
+        } else if (ds.modCamera) {
+          drawCamCard(pad + (fullW - 420) / 2, curY, 420, midH);
+        } else {
+          drawMediaCard(pad, curY, fullW, midH);
+        }
+        curY += midH + pad;
+      }
+      if (ds.modTelem) { drawTelemCard(pad, curY, fullW, telH); }
+    }
+
+    if (ds.modClimate) drawClimateCard(pad, availBot - climH, fullW, climH);
+
+    if (performance.now() < ds.toastUntil && ds.toast) {
+      card(120, 62, 560, 44, 12, '#0B2419', COL.GREEN, 1.5);
+      txt(ds.toast, 400, 76, 15, COL.GREEN, '700', 'center');
+    }
+  }
+
+  /* ---------- Touch / Mouse Input on 12.1" Canvas ---------- */
+  canvas.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    const r = canvas.getBoundingClientRect();
+    const x = ((e.clientX - r.left) / r.width) * W;
+    const y = ((e.clientY - r.top) / r.height) * H;
+    for (let i = ds.hits.length - 1; i >= 0; i--) {
+      const hb = ds.hits[i];
+      if (x >= hb.x && x <= hb.x + hb.w && y >= hb.y && y <= hb.y + hb.h) {
+        hb.fn();
+        break;
+      }
+    }
+  });
+
+  /* ---------- External Physical Truck Control Sidebar ---------- */
+  document.getElementById('btnScreenOff').onclick = cycleScreenOff;
+  document.getElementById('btnWake').onclick = wakeNormal;
+  document.querySelectorAll('[data-gear]').forEach(b => {
+    b.onclick = () => {
+      veh.gear = b.dataset.gear;
+      document.querySelectorAll('[data-gear]').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      if (veh.gear === 'R') wakeNormal();
+      statusLog.textContent = `CAN-IHS Shift Lever -> Gear ${veh.gear}`;
+    };
+  });
+  document.querySelectorAll('[data-blink]').forEach(b => {
+    b.onclick = () => {
+      veh.blinker = parseInt(b.dataset.blink, 10);
+      ds.autocamDismissed = false;
+      if (veh.blinker !== 0) wakeNormal();
+      statusLog.textContent = veh.blinker === 1 ? 'CAN-IHS Left Turn Signal ON' : (veh.blinker === 2 ? 'CAN-IHS Right Turn Signal ON' : 'Turn Signal Cancelled');
+    };
+  });
+  document.querySelectorAll('[data-swc]').forEach(b => {
+    b.onclick = () => fireSwc(parseInt(b.dataset.swc, 10));
+  });
+  document.getElementById('btnOpenRemap').onclick = () => {
+    wakeNormal(); ds.profile = 'MASTER'; ds.editModal = true; ds.editTab = 1;
+    ds.obdModal = ds.searchModal = false;
+  };
+  document.getElementById('btnDtcOn').onclick = () => {
+    veh.dtcs = [
+      { code: 'P0304', type: 'STORED', mod: 'PCM', desc: 'Cylinder 4 Misfire Detected (Coil / Plug / MDS)' },
+      { code: 'P0456', type: 'PENDING', mod: 'PCM', desc: 'EVAP System Small Leak Detected (ESIM / Capless Neck)' },
+    ];
+    showToast('Simulated 2 OBD-II Faults — Tap OBD-II pill to inspect');
+  };
+  document.getElementById('btnDtcOff').onclick = () => {
+    veh.dtcs = []; showToast('Simulated OBD-II Faults Cleared');
+  };
+  document.getElementById('btnWifiSync').onclick = () => {
+    showToast('Home Wi-Fi Sync: Oklahoma + US OSM Shards Up To Date');
+  };
+  document.getElementById('btnTowSwitch').onclick = () => {
+    veh.towHaul = !veh.towHaul;
+    showToast(`Physical Dash Tow/Haul Switch -> ${veh.towHaul ? 'ACTIVE' : 'OFF'}`);
+  };
+
+  /* ---------- Main 60 FPS Animation Loop ---------- */
+  let lastTs = performance.now(), fpsFrames = 0, fpsT0 = lastTs;
+  function frame(now) {
+    const dt = Math.min(0.1, (now - lastTs) / 1000);
+    lastTs = now;
+    const tSec = now / 1000;
+
+    /* Live simulated 2019 Ram 1500 CAN-IHS vehicle telemetry */
+    veh.speed = veh.gear === 'D' ? Math.max(0, Math.round(54 + 4 * Math.sin(tSec * 0.35))) : 0;
+    veh.rpm = veh.gear === 'D' ? Math.round(1750 + 160 * Math.sin(tSec * 0.35)) : 740;
+    veh.steer = Math.round(18 * Math.sin(tSec * 0.45));
+    veh.pitch = Math.round(1 + 2 * Math.sin(tSec * 0.25));
+    veh.roll = Math.round(2 * Math.cos(tSec * 0.28));
+
+    navTick(dt, veh.speed, ds.navTopo);
+
+    const r0 = performance.now();
+    render(tSec);
+    ds.renderMs = ds.renderMs * 0.85 + (performance.now() - r0) * 0.15;
+
+    fpsFrames++;
+    if (now - fpsT0 >= 500) {
+      ds.fps = (fpsFrames * 1000) / (now - fpsT0);
+      fpsFrames = 0; fpsT0 = now;
+    }
+    requestAnimationFrame(frame);
+  }
+
+  /* Fetch the real binary Oklahoma City OSM archive */
+  fetch('./okc.rmap')
+    .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
+    .then(buf => {
+      loadRmapBuffer(buf);
+      statusLog.textContent = `Loaded live Oklahoma City OSM (${nav.edgeCount.toLocaleString()} roads, ${nav.pois.length} POIs) • A* ${nav.lastRouteMs.toFixed(1)} ms`;
+    })
+    .catch(err => {
+      mapBadge.textContent = 'MAP LOAD ERROR';
+      statusLog.textContent = 'Could not load okc.rmap: ' + err.message;
+    });
+
+  requestAnimationFrame(frame);
+})();
