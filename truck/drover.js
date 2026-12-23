@@ -75,7 +75,7 @@
   const get = async u => { const r = await fetch(u); if (!r.ok) throw new Error(u + ' answered ' + r.status); return new Uint8Array(await r.arrayBuffer()); };
   const fail = e => { const f = $('#fail'); f.style.display = 'block'; f.textContent = 'The screen couldn’t start: ' + e.message + '. Reload to try again.'; console.error(e); };
   (async () => {
-    const map = Promise.all(['tiles.dmap', 'roads.dnet', 'names.didx', 'nation.dlin'].map(f => get('map/' + f))); map.catch(() => {});
+    const map = Promise.all(['tiles.dmap', 'roads.dnet', 'names.didx', 'nation.dlin', 'guide.dgde'].map(f => get('map/' + f))); map.catch(() => {});
     const { instance } = await WebAssembly.instantiate(await get('drover.wasm'), { wasi_snapshot_preview1: wasi, env: { js_sound: sound, js_save: (p, n) => store.set(dec.decode(mem().slice(p, p + n))) } });
     x = instance.exports; if (x._initialize) x._initialize(); tmp = x.w_alloc(4096);
     px = pass(p => x.w_init(p, matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 0), store.get()); if (!px) throw new Error('fonts failed to load');
