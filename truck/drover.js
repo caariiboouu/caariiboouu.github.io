@@ -48,7 +48,7 @@
 
   // ---------- Page controls follow the truck, so a change made on the screen shows here too
   const state = () => JSON.parse(str(x.w_state()));
-  const sync = () => { const s = state(), now = { KEY: s.key, GEAR: s.gear, BLINK: s.blink, LIGHT: s.light }; for (const r of document.querySelectorAll('[data-g]')) for (const b of r.children) b.setAttribute('aria-pressed', String(b.dataset.c.split('=')[1] === String(now[r.dataset.g]))); for (const [k, v] of [['BODY.GATE', s.gate], ['BODY.LOCK', s.lock]]) { const b = document.querySelector(`[data-on^="${k}="]`); b.setAttribute('aria-pressed', String(b.dataset.on.endsWith('=' + v))); } };
+  const sync = () => { const s = state(), now = { KEY: s.key, GEAR: s.gear, BLINK: s.blink, LIGHT: s.light, DRIVER: s.driver }; for (const r of document.querySelectorAll('[data-g]')) for (const b of r.children) b.setAttribute('aria-pressed', String(b.dataset.c.split('=')[1] === String(now[r.dataset.g]))); for (const [k, v] of [['BODY.GATE', s.gate], ['BODY.LOCK', s.lock]]) { const b = document.querySelector(`[data-on^="${k}="]`); b.setAttribute('aria-pressed', String(b.dataset.on.endsWith('=' + v))); } };
   const sim = c => { pass(x.w_sim, c); setTimeout(sync, 160); };
 
   const frame = t => {
@@ -68,6 +68,7 @@
     cv.addEventListener('contextmenu', e => e.preventDefault());
     $('#off').onclick = () => pass(x.w_line, 'EVT SCREEN_OFF');
     for (const b of document.querySelectorAll('[data-c]')) b.onclick = () => sim(b.dataset.c);
+    for (const b of document.querySelectorAll('[data-line]')) b.onclick = () => pass(x.w_line, b.dataset.line);
     for (const b of document.querySelectorAll('[data-on]')) { b.setAttribute('aria-pressed', 'false'); b.onclick = () => { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', String(on)); sim(on ? b.dataset.on : b.dataset.off); }; }
     $('#spd').oninput = e => { $('#spdo').textContent = e.target.value + ' mph'; pass(x.w_sim, 'SPD=' + e.target.value); };
     $('#cold').onclick = () => location.reload(); $('#reset').onclick = () => { store.clear(); location.reload(); };

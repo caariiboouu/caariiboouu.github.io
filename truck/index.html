@@ -50,6 +50,7 @@ a{color:var(--a)}
     <label for="spd">Speed in Drive<output id="spdo">38 mph</output></label><input id="spd" type="range" min="0" max="80" value="38">
     <div class="row" data-g="BLINK"><button data-c="BLINK=1">Left signal</button><button data-c="BLINK=0">Off</button><button data-c="BLINK=2">Right signal</button></div>
     <div class="row" data-g="LIGHT"><button data-c="LIGHT=0">Day</button><button data-c="LIGHT=1">Dusk</button><button data-c="LIGHT=2">Night</button></div>
+    <div class="row" data-g="DRIVER"><button data-c="DRIVER=1">Driver 1 fob</button><button data-c="DRIVER=2">Driver 2 fob</button></div>
     <p>With the key off, the radio stays on until you open a door. Circadian is the theme that changes with the light.</p>
     <h2>Make something happen</h2>
     <div class="two" id="tog">
@@ -57,6 +58,8 @@ a{color:var(--a)}
       <button data-on="HOOD=1" data-off="HOOD=0">Open the hood</button><button data-on="WIN_RR=2" data-off="WIN_RR=0">Open a window</button>
       <button data-on="BODY.LOCK=0" data-off="BODY.LOCK=1">Unlock the doors</button><button data-on="TPMS_FL=31" data-off="TPMS_FL=39">Low tire</button>
       <button data-on="TRN=231" data-off="TRN=181">Hot transmission</button><button data-on="DTC=2" data-off="DTC=0">Engine fault codes</button>
+      <button data-on="SLIP_DEMO=1" data-off="SLIP_DEMO=0">Wheel slip &amp; G-load</button><button data-on="FAULTS=9" data-off="FAULTS=0">Coolant &amp; EPS fault</button>
+      <button data-line="EVT CALL 1|Sarah|405-555-0192">Incoming BT call</button><button data-line="EVT SMS Mike|Trailer lights checked, good to roll!">Incoming text</button>
       <button data-on="LINK=0" data-off="LINK=1">Lose truck data</button><button data-on="STEER=60" data-off="STEER=0">Turn the wheel</button>
     </div>
     <div class="row" style="margin-top:8px"><button id="cold">Start it cold</button><button id="reset">Reset settings</button></div>
