@@ -35,8 +35,8 @@
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition; let rec = null;
   const listen = () => {
     if (!SR) { pass(x.w_hear, 'This browser can’t listen. Pick a command below.'); return; }
-    rec = new SR(); rec.lang = 'en-US'; rec.interimResults = true; let done = false;
-    rec.onresult = e => { let t = ''; for (const r of e.results) t += r[0].transcript; if (e.results[e.results.length - 1].isFinal) { done = true; pass(x.w_voice, t); } else pass(x.w_hear, t); };
+    rec = new SR(); rec.lang = 'en-US'; rec.interimResults = true; rec.maxAlternatives = 5; let done = false;
+    rec.onresult = e => { let t = ''; for (const r of e.results) t += r[0].transcript; if (e.results[e.results.length - 1].isFinal) { done = true; pass(x.w_voice, e.results.length === 1 ? [...new Set([...e.results[0]].map(a => a.transcript.trim()))].join('\n').slice(0, 600) : t); } /* every reading, best first */ else pass(x.w_hear, t); };
     rec.onerror = e => pass(x.w_hear, e.error === 'not-allowed' ? 'The microphone is blocked. Pick a command below.' : 'Didn’t catch that. Tap Speak and try again.');
     rec.onend = () => { rec = null; }; try { rec.start(); } catch { rec = null; }
   };
