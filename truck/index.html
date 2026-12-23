@@ -6,6 +6,7 @@
 <title>Drover for the 2019 Ram 1500</title>
 <meta name="description" content="A replacement head unit for a 2019 Ram 1500 Laramie, running here in your browser.">
 <meta name="theme-color" content="#23282b">
+<link rel="preload" as="fetch" crossorigin href="drover.wasm?v=e4cca938fb25">
 <style>
 :root{--g:#23282b;--p:#2e3539;--l:#4c575d;--t:#f1f3f1;--m:#b9c3c5;--a:#ffb454;--ink:#241500}
 *{box-sizing:border-box}
@@ -30,6 +31,11 @@ label output{color:var(--t);font-weight:700}
 input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--a)}
 .small{font-size:15px;margin-top:22px}
 a{color:var(--a)}
+.glass{position:relative}
+#wait{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:18px;color:var(--m);background:#000;border-radius:8px;pointer-events:none}
+#wait i{width:44px;height:44px;border:4px solid var(--l);border-top-color:var(--a);border-radius:50%;animation:turn 1s linear infinite}
+@keyframes turn{to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:reduce){#wait i{animation:none}}
 #fail{display:none;padding:18px;background:#5b1f1a;color:#fff;border-radius:10px;margin:0 0 14px}
 @media(max-width:900px){body{padding-top:12px}main{grid-template-columns:minmax(0,560px);gap:22px}.unit{position:static;width:100%;min-width:0;max-width:none;padding:8px 8px 6px;border-radius:18px}}
 </style>
@@ -38,7 +44,10 @@ a{color:var(--a)}
 <main>
   <div class="unit">
     <div id="fail" role="alert"></div>
-    <canvas id="screen" width="800" height="1280" tabindex="0" role="application" aria-label="Drover touchscreen"></canvas>
+    <div class="glass">
+      <canvas id="screen" width="800" height="1280" tabindex="0" role="application" aria-label="Drover touchscreen"></canvas>
+      <div id="wait" role="status"><i></i>Starting Drover</div>
+    </div>
     <div class="hard"><button id="off">Screen off button</button></div>
   </div>
   <section aria-label="Truck controls">
@@ -68,6 +77,6 @@ a{color:var(--a)}
     <p class="small">The truck, camera pictures and music here are stand-ins. The map is all of Oklahoma, searched and routed on this page. Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. House number ranges from the U.S. Census Bureau. <a href="licenses.txt">Font licenses</a>.</p>
   </section>
 </main>
-<script src="drover.js"></script>
+<script src="drover.js?v=4ec8ac26b696"></script>
 </body>
 </html>

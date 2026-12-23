@@ -3,6 +3,7 @@
 (() => {
   const $ = s => document.querySelector(s), cv = $('#screen'), g = cv.getContext('2d', { alpha: false }), KEY = 'drover.settings';
   const enc = new TextEncoder(), dec = new TextDecoder();
+  const WASM = 'e4cca938fb25';
   let x, px = 0, img = null, buf = null, last = 0, fps = 60, ms = 2, spoke = 0, timer = 0;
   const mem = () => new Uint8Array(x.memory.buffer);
   const str = p => { const m = mem(); let e = p; while (m[e]) e++; return dec.decode(m.slice(p, e)); };
@@ -54,7 +55,7 @@
   const frame = t => {
     requestAnimationFrame(frame); const dt = last ? (t - last) / 1000 : 0; last = t; const a = performance.now(); x.w_frame(dt, fps, ms);
     if (buf !== x.memory.buffer) { buf = x.memory.buffer; img = new ImageData(new Uint8ClampedArray(buf, px, 800 * 1280 * 4), 800, 1280); }
-    g.putImageData(img, 0, 0); ms += (performance.now() - a - ms) * .05; if (dt > 0) fps += (1 / dt - fps) * .05;
+    g.putImageData(img, 0, 0); if (cover) { cover.remove(); cover = null; } if (x.w_map_retry()) load(); ms += (performance.now() - a - ms) * .05; if (dt > 0) fps += (1 / dt - fps) * .05;
     voice(); if (++timer % 30 === 0) sync();
   };
 
@@ -74,14 +75,49 @@
     $('#cold').onclick = () => location.reload(); $('#reset').onclick = () => { store.clear(); location.reload(); };
   };
   const get = async u => { const r = await fetch(u); if (!r.ok) throw new Error(u + ' answered ' + r.status); return new Uint8Array(await r.arrayBuffer()); };
-  const fail = e => { const f = $('#fail'); f.style.display = 'block'; f.textContent = 'The screen couldn’t start: ' + e.message + '. Reload to try again.'; console.error(e); };
+
+  // ---------- The map, in parts. The build fills in each file's version and full size. Parts are kept in the browser, so a new build only fetches what changed.
+  const MAP = {"guide.dgde": ["3a218018c4ef", 764057], "houses.dhse": ["2038613f648a", 12944660], "names.didx": ["bf5a950f95a1", 4509784], "nation.dlin": ["409cbb4c6b11", 18832], "roads.dnet": ["ea63fd021975", 1844636], "start.dmap": ["1860080596d0", 2211104], "tiles.dmap": ["615661d2ee06", 18962234]}, wait = ms => new Promise(r => setTimeout(r, ms));
+  const kept = 'caches' in window ? caches.open('drover-map').catch(() => null) : Promise.resolve(null);
+  const part = async (name, note) => {
+    const [v, size] = MAP[name], url = 'map/' + name + '?v=' + v, box = await kept;
+    try { const hit = box && await box.match(url); if (hit) { const b = new Uint8Array(await hit.arrayBuffer()); if (b.length === size) return b; } } catch {}
+    for (let go = 0; ; go++) {
+      const stop = new AbortController(); let dog = setTimeout(() => stop.abort(), 20000); // nothing for 20 seconds: start over
+      try {
+        const r = await fetch(url, { signal: stop.signal }); if (!r.ok) throw new Error(name + ' answered ' + r.status);
+        const b = new Uint8Array(size), rd = r.body.getReader(); let n = 0;
+        for (;;) { const { done, value } = await rd.read(); if (done) break; clearTimeout(dog); dog = setTimeout(() => stop.abort(), 20000); if (n + value.length > size) throw new Error(name + ' is the wrong size'); b.set(value, n); n += value.length; note(n); }
+        if (n !== size) throw new Error(name + ' was cut short');
+        if (box) box.put(url, new Response(b)).catch(() => {}); return b;
+      } catch (e) { note(0); if (go === 2) throw e; await wait(go ? 3000 : 1000); } finally { clearTimeout(dog); }
+    }
+  };
+  const NET = 1, NAMES = 2, GUIDE = 4, HOUSES = 8, ALL = 16, REST = [[[GUIDE, 'guide.dgde'], [NET, 'roads.dnet'], [NAMES, 'names.didx']], [[ALL, 'tiles.dmap']], [[HOUSES, 'houses.dhse']]];
+  let cover = $('#wait'), have = 0, begun = false, busy = false;
+  const pieces = () => { const F = ['start.dmap', 'nation.dlin'], at = [0, 0], all = F.reduce((s, f) => s + MAP[f][1], 0); return Promise.all(F.map((f, i) => part(f, n => { at[i] = n; if (x) x.w_map_note(0, Math.round((at[0] + at[1]) / all * 100)); }))); };
+  let first = null;
+  const load = async () => {
+    if (busy) return; busy = true;
+    try {
+      if (!begun) { // enough to draw: the streets around the truck, and the overview
+        const got = first || pieces(); first = null; const [t, l] = await got;
+        if (!x.w_map_start(blob(t), t.length, blob(l), l.length)) { if (await kept) await caches.delete('drover-map'); throw new Error('the map files are damaged'); } begun = true;
+      }
+    } catch (e) { console.warn('map:', e.message); x.w_map_note(0, -1); busy = false; return; }
+    for (const step of REST) await Promise.all(step.filter(([id]) => !(have & id)).map(async ([id, f]) => {
+      try { const b = await part(f, n => x.w_map_note(id, Math.round(n / MAP[f][1] * 100))); if (!x.w_map_add(id, blob(b), b.length)) throw new Error(f + ' is damaged'); have |= id; } catch (e) { console.warn('map:', e.message); x.w_map_note(id, -1); }
+    }));
+    busy = false; try { const box = await kept; if (box) for (const q of await box.keys()) { const u = new URL(q.url), f = u.pathname.split('/').pop(); if (!MAP[f] || u.search !== '?v=' + MAP[f][0]) box.delete(q); } } catch {} // older builds
+  };
+  const fail = e => { const f = $('#fail'); f.style.display = 'block'; if (cover) cover.remove(); f.textContent = 'The screen couldn’t start: ' + e.message + '. Reload to try again.'; console.error(e); };
   (async () => {
-    const map = Promise.all(['tiles.dmap', 'roads.dnet', 'names.didx', 'nation.dlin', 'guide.dgde', 'houses.dhse'].map(f => get('map/' + f))); map.catch(() => {});
-    const { instance } = await WebAssembly.instantiate(await get('drover.wasm'), { wasi_snapshot_preview1: wasi, env: { js_sound: sound, js_save: (p, n) => store.set(dec.decode(mem().slice(p, p + n))) } });
+    first = pieces(); first.catch(() => {}); // alongside the program itself
+    const { instance } = await WebAssembly.instantiate(await get('drover.wasm?v=' + WASM), { wasi_snapshot_preview1: wasi, env: { js_sound: sound, js_save: (p, n) => store.set(dec.decode(mem().slice(p, p + n))) } });
     x = instance.exports; if (x._initialize) x._initialize(); tmp = x.w_alloc(4096);
     px = pass(p => x.w_init(p, matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 0), store.get()); if (!px) throw new Error('fonts failed to load');
-    window.drover = { state, sim, tap: (a, b) => { x.w_touch(0, a, b); x.w_touch(2, a, b); }, touch: (p, a, b) => x.w_touch(p, a, b), touch2: (p, a, b) => x.w_touch2(p, a, b), say: s => pass(x.w_voice, s), line: s => pass(x.w_line, s) };
+    window.drover = { map: () => ({ begun, have }), state, sim, tap: (a, b) => { x.w_touch(0, a, b); x.w_touch(2, a, b); }, touch: (p, a, b) => x.w_touch(p, a, b), touch2: (p, a, b) => x.w_touch2(p, a, b), say: s => pass(x.w_voice, s), line: s => pass(x.w_line, s) };
     wire(); requestAnimationFrame(frame); sync();
-    map.then(m => { if (!x.w_map(...m.flatMap(f => [blob(f), f.length]))) throw new Error('the map files are damaged'); }).catch(fail);
+    load();
   })().catch(fail);
 })();
