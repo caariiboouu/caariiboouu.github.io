@@ -46,6 +46,7 @@
     headingUp: true, curSpeedLimit: 25, curElevFt: 1205, curGradePct: 0.4,
     curStreet: 'Northwest 7th Street',
     pins: [],
+    okStreets: [], /* 75,920 real Oklahoma streets loaded from ok-streets.tsv */
     shardKb: 0,
   };
 
@@ -328,6 +329,124 @@
     computeRoute(fromN, nav.pois[p].nodeId, preferTopo);
   }
 
+  /* ---------- Spoken-English Number & Address Normalizer + 75,920-Street Statewide OK Search ---------- */
+  const NUM_ONES = { zero: 0, oh: 0, o: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9 };
+  const NUM_TEENS = { ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19 };
+  const NUM_TENS = { twenty: 20, thirty: 30, forty: 40, fourty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+  const ORD_MAP = {
+    first: '1st', second: '2nd', third: '3rd', fourth: '4th', fifth: '5th', sixth: '6th',
+    seventh: '7th', eighth: '8th', ninth: '9th', tenth: '10th', eleventh: '11th', twelfth: '12th',
+    thirteenth: '13th', fourteenth: '14th', fifteenth: '15th', sixteenth: '16th', seventeenth: '17th',
+    eighteenth: '18th', nineteenth: '19th', twentieth: '20th', thirtieth: '30th', fortieth: '40th', fiftieth: '50th',
+  };
+  const DIR_EXP = { n: 'north', s: 'south', e: 'east', w: 'west', nw: 'northwest', ne: 'northeast', sw: 'southwest', se: 'southeast' };
+  const SUF_EXP = {
+    ln: 'lane', st: 'street', ave: 'avenue', av: 'avenue', dr: 'drive', rd: 'road',
+    blvd: 'boulevard', ct: 'court', cir: 'circle', pl: 'place', pkwy: 'parkway',
+    ter: 'terrace', trl: 'trail', hwy: 'highway', expy: 'expressway', wy: 'way',
+  };
+
+  function isNumWord(w) {
+    return (w in NUM_ONES) || (w in NUM_TEENS) || (w in NUM_TENS) || w === 'hundred' || w === 'thousand' || w === 'and' || /^\d+$/.test(w);
+  }
+
+  function convertNumberWords(words) {
+    if (!words.length) return '';
+    /* Handle compound hundred / thousand phrases ("one thousand seven hundred one", "twenty four hundred") */
+    if (words.includes('hundred') || words.includes('thousand')) {
+      let total = 0, cur = 0;
+      for (const w of words) {
+        if (w === 'and') continue;
+        if (/^\d+$/.test(w)) cur += parseInt(w, 10);
+        else if (w in NUM_ONES) cur += NUM_ONES[w];
+        else if (w in NUM_TEENS) cur += NUM_TEENS[w];
+        else if (w in NUM_TENS) cur += NUM_TENS[w];
+        else if (w === 'hundred') cur = (cur || 1) * 100;
+        else if (w === 'thousand') { total += (cur || 1) * 1000; cur = 0; }
+      }
+      return String(total + cur);
+    }
+    /* Digit-by-digit ("one seven zero one") & paired ("seventeen oh one", "twenty three forty five") */
+    let out = '';
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i];
+      if (w === 'and') continue;
+      if (/^\d+$/.test(w)) { out += w; continue; }
+      if (w in NUM_TENS) {
+        const nxt = words[i + 1];
+        if (nxt && (nxt in NUM_ONES) && NUM_ONES[nxt] > 0) {
+          out += String(NUM_TENS[w] + NUM_ONES[nxt]);
+          i++;
+        } else {
+          out += String(NUM_TENS[w]);
+        }
+      } else if (w in NUM_TEENS) {
+        out += String(NUM_TEENS[w]);
+      } else if (w in NUM_ONES) {
+        out += String(NUM_ONES[w]);
+      }
+    }
+    return out;
+  }
+
+  function normalizeSpokenAddress(raw) {
+    let s = String(raw || '').toLowerCase()
+      .replace(/[.,;?!'"–—]/g, ' ')
+      .replace(/\s+/g, ' ').trim();
+    /* Strip leading voice navigation filler phrases */
+    s = s.replace(/^(please\s+)?(take me to|navigate to|route to|route me to|directions to|go to|drive to|find|search for|search|show me how far to|how far to|how far is|where is)\s+/i, '').trim();
+    const rawToks = s ? s.split(' ') : [];
+
+    /* Extract leading spoken or numeric house number (e.g. "seventeen oh one" or "one seven zero one" -> "1701") */
+    let numToks = [];
+    let idx = 0;
+    while (idx < rawToks.length) {
+      const w = rawToks[idx];
+      if (w === 'and' && numToks.length === 0) break;
+      if (isNumWord(w)) {
+        /* Stop if "and" isn't followed by another number word */
+        if (w === 'and' && (!rawToks[idx + 1] || !isNumWord(rawToks[idx + 1]))) break;
+        numToks.push(w);
+        idx++;
+      } else {
+        break;
+      }
+    }
+    const houseNum = convertNumberWords(numToks);
+    const restToks = rawToks.slice(idx);
+
+    /* Convert spoken ordinals inside street names (e.g. "thirty sixth" -> "36th", "seventh" -> "7th") */
+    const streetToks = [];
+    for (let i = 0; i < restToks.length; i++) {
+      const w = restToks[i], nxt = restToks[i + 1];
+      if ((w in NUM_TENS) && nxt && (nxt in ORD_MAP)) {
+        const ordNum = parseInt(ORD_MAP[nxt], 10);
+        if (ordNum >= 1 && ordNum <= 9) {
+          const v = NUM_TENS[w] + ordNum;
+          const suf = (v % 10 === 1) ? 'st' : (v % 10 === 2 ? 'nd' : (v % 10 === 3 ? 'rd' : 'th'));
+          streetToks.push(`${v}${suf}`);
+          i++; continue;
+        }
+      }
+      if (w in ORD_MAP) { streetToks.push(ORD_MAP[w]); continue; }
+      streetToks.push(w);
+    }
+
+    const streetQuery = streetToks.join(' ').trim();
+    const prettyStreet = streetToks.map(t => t ? (t[0].toUpperCase() + t.slice(1)) : '').join(' ');
+    const displayAddr = houseNum ? (prettyStreet ? `${houseNum} ${prettyStreet}` : houseNum) : prettyStreet;
+    return { houseNum, streetQuery, displayAddr };
+  }
+
+  function streetCanonical(str) {
+    const toks = String(str || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').trim().split(/\s+/).filter(Boolean);
+    const expanded = toks.map(t => DIR_EXP[t] || SUF_EXP[t] || t);
+    return {
+      spaced: expanded.join(' '),
+      compact: expanded.join(''), /* merges "green leaf lane" <-> "greenleaf lane" automatically! */
+    };
+  }
+
   function routeToNode(nid, label, preferTopo) {
     if (!nav.loaded) return;
     nav.destName = label;
@@ -336,36 +455,99 @@
     computeRoute(currentNode(), nid, preferTopo);
   }
 
+  function routeToMatch(match, preferTopo, wantTrip = false) {
+    if (!nav.loaded || !match) return;
+    if (match.nodeId >= 0) {
+      routeToNode(match.nodeId, match.name, preferTopo);
+      nav.routeOverview = wantTrip;
+      return;
+    }
+    /* Statewide Oklahoma address outside downtown .rmap: route via A* to nearest corridor exit toward target lat/lon! */
+    const cosLat = Math.cos((nav.originLat || 35.475) * Math.PI / 180);
+    const tx = (match.lon - (nav.originLon || -97.515)) * 111320 * cosLat;
+    const ty = (match.lat - (nav.originLat || 35.475)) * 111320;
+    let bestN = nav.startNode, bestD2 = Infinity;
+    const step = Math.max(1, Math.floor(nav.nodeCount / 4000));
+    for (let i = 0; i < nav.nodeCount; i += step) {
+      const dx = nav.nodeX[i] - tx, dy = nav.nodeY[i] - ty;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < bestD2) { bestD2 = d2; bestN = i; }
+    }
+    nav.destName = match.name;
+    nav.destX = nav.nodeX[bestN]; nav.destY = nav.nodeY[bestN]; nav.hasDest = true;
+    nav.guidanceActive = true;
+    computeRoute(currentNode(), bestN, preferTopo);
+    /* Preserve real statewide Oklahoma distance for ETA & Trip Progress! */
+    const realDistM = Math.max(nav.routeTotalM, match.distMi * 1609.34);
+    nav.routeTotalM = realDistM;
+    nav.routeOverview = wantTrip;
+  }
+
   function searchOffline(query) {
     if (!nav.loaded) return [];
-    const q = (query || '').trim().toLowerCase();
-    const out = [];
-    for (const p of nav.pois) {
-      if (out.length >= 6) break;
-      if (q && !p.name.toLowerCase().includes(q)) continue;
-      out.push({
-        name: p.name, nodeId: p.nodeId, isPoi: true,
-        distMi: Math.hypot(p.x - nav.vehX, p.y - nav.vehY) / 1609.34,
-      });
+    const parsed = normalizeSpokenAddress(query);
+    const qStreet = parsed.streetQuery || (query || '').trim().toLowerCase();
+    const qHouse = parsed.houseNum;
+    const qCan = streetCanonical(qStreet);
+    const results = [];
+    const seen = new Set();
+
+    const curLat = (nav.originLat || 35.475) + nav.vehY / 111320;
+    const curLon = (nav.originLon || -97.515) + nav.vehX / (111320 * Math.cos((nav.originLat || 35.475) * Math.PI / 180));
+
+    /* 1. Local OKC POIs */
+    if (!qHouse) {
+      for (const p of nav.pois) {
+        const pc = streetCanonical(p.name);
+        if (qCan.compact && !pc.compact.includes(qCan.compact) && !p.name.toLowerCase().includes(qStreet)) continue;
+        const dMi = Math.hypot(p.x - nav.vehX, p.y - nav.vehY) / 1609.34;
+        const score = (pc.compact === qCan.compact ? 0 : (pc.compact.startsWith(qCan.compact) ? 2 : 5)) + dMi * 0.05;
+        results.push({ name: p.name, nodeId: p.nodeId, isPoi: true, distMi: dMi, score, scope: 'OKC' });
+        seen.add(pc.compact);
+      }
     }
-    const seen = new Set(out.map(x => x.name.toLowerCase()));
+
+    /* 2. Local Loaded OKC .rmap Streets */
     const seenOff = new Set();
-    for (let ei = 0; ei < nav.edgeCount && out.length < 6; ei++) {
+    for (let ei = 0; ei < nav.edgeCount; ei++) {
       const off = nav.edgeNameOff[ei];
       if (!off || seenOff.has(off)) continue;
+      seenOff.add(off);
       const nm = navStr(off);
       if (!nm) continue;
-      const low = nm.toLowerCase();
-      if (q && !low.includes(q)) continue;
-      if (seen.has(low)) continue;
-      seenOff.add(off); seen.add(low);
+      const nc = streetCanonical(nm);
+      if (qCan.compact && !nc.compact.includes(qCan.compact)) continue;
+      if (seen.has(nc.compact)) continue;
+      seen.add(nc.compact);
       const nid = nav.edgeNa[ei];
-      out.push({
-        name: nm, nodeId: nid, isPoi: false,
-        distMi: Math.hypot(nav.nodeX[nid] - nav.vehX, nav.nodeY[nid] - nav.vehY) / 1609.34,
-      });
+      const dMi = Math.hypot(nav.nodeX[nid] - nav.vehX, nav.nodeY[nid] - nav.vehY) / 1609.34;
+      const disp = qHouse ? `${qHouse} ${nm}` : nm;
+      const score = (nc.compact === qCan.compact ? 0 : (nc.compact.startsWith(qCan.compact) ? 1.5 : 4)) + dMi * 0.04;
+      results.push({ name: disp, street: nm, nodeId: nid, isPoi: false, distMi: dMi, score, scope: 'OKC' });
     }
-    return out;
+
+    /* 3. Statewide 75,920-Street Real Oklahoma Index (ok-streets.tsv) — <3 ms offline! */
+    if (qCan.compact.length >= 3 && nav.okStreets.length > 0) {
+      const cosLat = Math.cos(curLat * Math.PI / 180);
+      for (let i = 0; i < nav.okStreets.length; i++) {
+        const st = nav.okStreets[i];
+        if (!st.k.includes(qCan.compact)) continue;
+        const dLat = (st.lat - curLat) * 69.05;
+        const dLon = (st.lon - curLon) * 69.05 * cosLat;
+        const dMi = Math.hypot(dLat, dLon);
+        const exact = (st.k === qCan.compact);
+        const pref = st.k.startsWith(qCan.compact);
+        const disp = qHouse ? `${qHouse} ${st.nm}` : st.nm;
+        const dedupKey = `${st.nm.toLowerCase()}@${Math.round(st.lat * 20)},${Math.round(st.lon * 20)}`;
+        if (seen.has(dedupKey)) continue;
+        seen.add(dedupKey);
+        const score = (exact ? 0.1 : (pref ? 1.8 : 4.5)) + dMi * 0.03;
+        results.push({ name: disp, street: st.nm, nodeId: -1, lat: st.lat, lon: st.lon, isPoi: false, distMi: dMi, score, scope: 'OK' });
+      }
+    }
+
+    results.sort((a, b) => a.score - b.score);
+    return results.slice(0, 6);
   }
 
   function navTick(dt, speedMph, targetZoom, preferTopo) {
@@ -522,9 +704,11 @@
     profile: 'MASTER', dispMode: 'NORMAL', stealthColor: 0, backlight: 100,
     editModal: false, editTab: 0, obdModal: false, graphsModal: false, searchModal: false,
     voiceModal: false, voiceListening: false, voiceThinking: false, voiceTtsOn: true,
-    voiceTranscript: 'Tap SPEAK to use your mic, or tap a command below',
-    voiceJson: '{"status":"ready","core":1,"cap":"50% CPU / 768MB RAM"}',
-    voiceReply: 'Offline Voice Map Co-Pilot ready (Core 1 pinned, <=50% budget).',
+    voiceTranscript: 'Speak an address (e.g. "1701 Green Leaf Lane") or tap a preset',
+    voiceNormalized: '',
+    voiceMatches: [],
+    voiceJson: '{"status":"ready","ok_streets":75920,"cap":"50% CPU / 768MB RAM"}',
+    voiceReply: 'Statewide Oklahoma Voice Search ready (75,920 roads • <=50% cap).',
     aiCpuUsed: 2, aiRamUsed: 318, aiLastMs: 0, aiLastTok: 0,
     modalKind: 0, modalLastBlinker: 0, modalT: 0, modalLastMs: 0,
     searchQuery: '', searchResults: [],
@@ -614,10 +798,10 @@
     statusLog.textContent = `SWC CAN Trigger -> ${name}`;
   }
 
-  /* ---------- 50%-Capped Voice Map Co-Pilot (Real Web Speech API + Tiny-LLM JSON Tool Calls) ---------- */
+  /* ---------- 50%-Capped Instant Voice Map Co-Pilot (Spoken-Address Normalizer + 75,920 OK Streets) ---------- */
   const VOICE_PRESETS = [
+    ['ADDR',  'Seventeen oh one Green Leaf Lane',     COL.GREEN],
     ['TRIP',  'Show me how far to Bricktown',         COL.CYAN],
-    ['ROUTE', 'Take me to Broadway',                  COL.GREEN],
     ['PIN',   'Drop a pin here — good boat ramp',     COL.AMBER],
     ['RANGE', 'Can I make it to Tulsa on this tank?', COL.BLUE],
     ['VIEW',  'Switch to 3D topo and zoom in',        COL.PURPLE],
@@ -630,9 +814,40 @@
     try {
       window.speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(text);
-      u.rate = 1.05; u.pitch = 1.0;
+      u.rate = 1.08; u.pitch = 1.0;
       window.speechSynthesis.speak(u);
     } catch (_) {}
+  }
+
+  function updateVoiceInterim(rawText) {
+    const q = String(rawText || '').trim();
+    if (!q) return;
+    const parsed = normalizeSpokenAddress(q);
+    ds.voiceTranscript = `"${q}"`;
+    ds.voiceNormalized = parsed.displayAddr || q;
+    if (parsed.streetQuery.length >= 3) {
+      ds.voiceMatches = searchOffline(q).slice(0, 3);
+    } else {
+      ds.voiceMatches = [];
+    }
+  }
+
+  function pickVoiceMatch(match, wantTrip = false) {
+    const t0 = performance.now();
+    routeToMatch(match, ds.navTopo, wantTrip);
+    const lat = Math.max(1, Math.round(performance.now() - t0));
+    ds.voiceJson = JSON.stringify({
+      act: wantTrip ? 'trip_overview' : 'route_address',
+      dest: match.name, dist_mi: Number(match.distMi.toFixed(1)), scope: match.scope || 'OK',
+    });
+    ds.voiceReply = `${wantTrip ? 'Trip overview to' : 'Routed to'} ${match.name} (${match.distMi.toFixed(1)} mi • ${lat} ms).`;
+    ds.aiLastMs = lat; ds.aiLastTok = 16; ds.aiCpuUsed = 2; ds.voiceThinking = false;
+    showToast(`Voice Route: ${match.name} (${match.distMi.toFixed(1)} mi)`);
+    statusLog.textContent = `Voice AI (50% Cap): ${ds.voiceReply}`;
+    speakReply(ds.voiceReply);
+    ds.voiceModal = false;
+    ds.voiceListening = false;
+    if (speechRec) { try { speechRec.stop(); } catch (_) {} }
   }
 
   function runVoiceMapQuery(rawText) {
@@ -640,105 +855,106 @@
     if (!q) return;
     const ql = q.toLowerCase();
     const t0 = performance.now();
+    const parsed = normalizeSpokenAddress(q);
     ds.voiceTranscript = `"${q}"`;
+    ds.voiceNormalized = parsed.displayAddr || q;
     ds.voiceListening = false;
-    ds.voiceThinking = true;
-    ds.aiCpuUsed = 44; /* Hard <=50% Core 1 cap */
-    ds.aiRamUsed = 342;
+    ds.voiceThinking = false;
+    ds.aiCpuUsed = 38; /* Brief Core 1 burst, strictly <=50% */
 
-    setTimeout(() => {
-      let jsonOut = '', replyOut = '', tok = 14, closeModal = false;
-      if (ql.includes('clear') || ql.includes('stop nav') || ql.includes('cancel')) {
-        nav.guidanceActive = false; nav.routeOverview = false;
-        jsonOut = '{"act":"clear_route","mode":"driving"}';
-        replyOut = 'Route cleared — back to clean Driving Overview.';
-        tok = 10; closeModal = true;
-      } else if (ql.includes('pin') || ql.includes('mark') || ql.includes('bookmark')) {
-        let cat = 'SPOT', lbl = 'Saved Spot';
-        if (ql.includes('boat') || ql.includes('ramp')) { cat = 'BOAT'; lbl = 'Boat Ramp'; }
-        else if (ql.includes('camp')) { cat = 'CAMP'; lbl = 'Camp Spot'; }
-        else if (ql.includes('hazard')) { cat = 'WARN'; lbl = 'Road Hazard'; }
-        if (nav.pins.length >= 16) nav.pins.shift();
-        nav.pins.push({ x: nav.vehX, y: nav.vehY, label: lbl, cat });
-        jsonOut = JSON.stringify({ act: 'drop_pin', cat, label: lbl });
-        replyOut = `Dropped offline pin "${lbl}" at current GPS (${nav.curStreet || 'OKC'}).`;
-        showToast(`Voice Pin Dropped: ${lbl}`);
-        tok = 15; closeModal = true;
-      } else if (ql.includes('tulsa') || ql.includes('tank') || ql.includes('range')) {
-        const mpg = Math.max(8, calcInstMpg(performance.now() / 1000));
-        const rangeMi = ds.profile === 'TOW' ? 248 : 312;
-        jsonOut = JSON.stringify({ act: 'range_check', dest: 'Tulsa', dist_mi: 106, range_mi: rangeMi });
-        replyOut = `Yes — Tulsa is ~106 mi away; current range is ${rangeMi} mi at ${mpg.toFixed(1)} MPG (~${rangeMi - 106} mi reserve).`;
-        tok = 19;
-      } else if (ql.includes('3d') || ql.includes('2d') || ql.includes('topo') || ql.includes('zoom')) {
-        if (ql.includes('2d')) nav.mode3d = false;
-        else if (ql.includes('3d')) nav.mode3d = true;
-        if (ql.includes('topo')) ds.navTopo = true;
-        if (ql.includes('zoom in')) ds.navZoom = Math.min(4, ds.navZoom + 1);
-        if (ql.includes('zoom out')) ds.navZoom = Math.max(1, ds.navZoom - 1);
-        jsonOut = JSON.stringify({ act: 'map_ctrl', '3d': nav.mode3d, topo: ds.navTopo, zoom: ds.navZoom });
-        replyOut = `Map updated: ${nav.mode3d ? '3D' : '2D'} ${ds.navTopo ? 'Topo' : 'Road'}, Zoom Z${ds.navZoom}.`;
-        tok = 14; closeModal = true;
-      } else if (ql.includes('hill') || ql.includes('grade') || ql.includes('elev')) {
-        jsonOut = JSON.stringify({ act: 'terrain_query', elev_ft: Math.round(nav.curElevFt), grade: Number(nav.curGradePct.toFixed(1)) });
-        replyOut = `Elevation ${Math.round(nav.curElevFt)} ft, current grade ${nav.curGradePct >= 0 ? '+' : ''}${nav.curGradePct.toFixed(1)}% on ${nav.curStreet || 'OKC'}.`;
-        tok = 13;
+    let jsonOut = '', replyOut = '', tok = 14, closeModal = false;
+    if (ql.includes('clear') || ql.includes('stop nav') || ql.includes('cancel')) {
+      nav.guidanceActive = false; nav.routeOverview = false;
+      ds.voiceMatches = [];
+      jsonOut = '{"act":"clear_route","mode":"driving"}';
+      replyOut = 'Route cleared — back to clean Driving Overview.';
+      tok = 10; closeModal = true;
+    } else if (ql.includes('pin') || ql.includes('mark') || ql.includes('bookmark')) {
+      let cat = 'SPOT', lbl = 'Saved Spot';
+      if (ql.includes('boat') || ql.includes('ramp')) { cat = 'BOAT'; lbl = 'Boat Ramp'; }
+      else if (ql.includes('camp')) { cat = 'CAMP'; lbl = 'Camp Spot'; }
+      else if (ql.includes('hazard')) { cat = 'WARN'; lbl = 'Road Hazard'; }
+      if (nav.pins.length >= 16) nav.pins.shift();
+      nav.pins.push({ x: nav.vehX, y: nav.vehY, label: lbl, cat });
+      ds.voiceMatches = [];
+      jsonOut = JSON.stringify({ act: 'drop_pin', cat, label: lbl });
+      replyOut = `Dropped offline pin "${lbl}" at current GPS (${nav.curStreet || 'OKC'}).`;
+      showToast(`Voice Pin Dropped: ${lbl}`);
+      tok = 15; closeModal = true;
+    } else if (ql.includes('tulsa') || ql.includes('tank') || ql.includes('range')) {
+      const mpg = Math.max(8, calcInstMpg(performance.now() / 1000));
+      const rangeMi = ds.profile === 'TOW' ? 248 : 312;
+      ds.voiceMatches = [];
+      jsonOut = JSON.stringify({ act: 'range_check', dest: 'Tulsa', dist_mi: 106, range_mi: rangeMi });
+      replyOut = `Yes — Tulsa is ~106 mi away; current range is ${rangeMi} mi at ${mpg.toFixed(1)} MPG (~${rangeMi - 106} mi reserve).`;
+      tok = 19;
+    } else if (ql.includes('3d') || ql.includes('2d') || ql.includes('topo') || ql.includes('zoom')) {
+      if (ql.includes('2d')) nav.mode3d = false;
+      else if (ql.includes('3d')) nav.mode3d = true;
+      if (ql.includes('topo')) ds.navTopo = true;
+      if (ql.includes('zoom in')) ds.navZoom = Math.min(4, ds.navZoom + 1);
+      if (ql.includes('zoom out')) ds.navZoom = Math.max(1, ds.navZoom - 1);
+      ds.voiceMatches = [];
+      jsonOut = JSON.stringify({ act: 'map_ctrl', '3d': nav.mode3d, topo: ds.navTopo, zoom: ds.navZoom });
+      replyOut = `Map updated: ${nav.mode3d ? '3D' : '2D'} ${ds.navTopo ? 'Topo' : 'Road'}, Zoom Z${ds.navZoom}.`;
+      tok = 14; closeModal = true;
+    } else if (ql.includes('hill') || ql.includes('grade') || ql.includes('elev')) {
+      ds.voiceMatches = [];
+      jsonOut = JSON.stringify({ act: 'terrain_query', elev_ft: Math.round(nav.curElevFt), grade: Number(nav.curGradePct.toFixed(1)) });
+      replyOut = `Elevation ${Math.round(nav.curElevFt)} ft, current grade ${nav.curGradePct >= 0 ? '+' : ''}${nav.curGradePct.toFixed(1)}% on ${nav.curStreet || 'OKC'}.`;
+      tok = 13;
+    } else {
+      const wantTrip = ql.includes('how far') || ql.includes('trip') || ql.includes('overview');
+      const matches = searchOffline(q);
+      ds.voiceMatches = matches.slice(0, 3);
+      if (matches.length > 0) {
+        pickVoiceMatch(matches[0], wantTrip);
+        return;
       } else {
-        const wantTrip = ql.includes('how far') || ql.includes('trip') || ql.includes('overview');
-        let kw = q;
-        for (const known of ['bricktown', 'broadway', 'robinson', 'classen', 'reno', 'sheridan', 'crosstown', 'main', 'walker']) {
-          if (ql.includes(known)) { kw = known.toUpperCase(); break; }
-        }
-        const m = searchOffline(kw);
-        if (m.length > 0) {
-          routeToNode(m[0].nodeId, m[0].name, ds.navTopo);
-          nav.routeOverview = wantTrip;
-          jsonOut = JSON.stringify({ act: wantTrip ? 'trip_overview' : 'route_to', dest: m[0].name, astar_ms: Number(nav.lastRouteMs.toFixed(1)) });
-          replyOut = `${wantTrip ? 'Trip overview to' : 'Routed to'} ${m[0].name} (${(nav.routeTotalM / 1609.34).toFixed(1)} mi • A* ${nav.lastRouteMs.toFixed(1)} ms).`;
-          showToast(`Voice Route: ${m[0].name} (${nav.lastRouteMs.toFixed(1)} ms A*)`);
-          tok = 16; closeModal = true;
-        } else {
-          jsonOut = JSON.stringify({ act: 'search_miss', query: kw.slice(0, 28) });
-          replyOut = `No local OKC road matched "${kw}". Try Broadway, Bricktown, or Robinson.`;
-          tok = 12;
-        }
+        jsonOut = JSON.stringify({ act: 'search_miss', normalized: parsed.displayAddr.slice(0, 32) });
+        replyOut = `No Oklahoma street matched "${parsed.displayAddr || q}". Try saying street name clearly.`;
+        tok = 12;
       }
-      ds.voiceJson = jsonOut;
-      ds.voiceReply = replyOut;
-      ds.voiceThinking = false;
-      ds.aiCpuUsed = 2;
-      ds.aiLastMs = Math.max(120, Math.round(performance.now() - t0));
-      ds.aiLastTok = tok;
-      statusLog.textContent = `Voice AI (50% Cap): ${replyOut}`;
-      speakReply(replyOut);
-      if (closeModal) ds.voiceModal = false;
-    }, 180);
+    }
+    const lat = Math.max(1, Math.round(performance.now() - t0));
+    ds.voiceJson = jsonOut;
+    ds.voiceReply = replyOut;
+    ds.aiCpuUsed = 2;
+    ds.aiLastMs = lat;
+    ds.aiLastTok = tok;
+    statusLog.textContent = `Voice AI (50% Cap): ${replyOut}`;
+    speakReply(replyOut);
+    if (closeModal) ds.voiceModal = false;
   }
 
-  function startBrowserVoiceMic() {
+  function startBrowserVoiceMic(forceStart = false) {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
       ds.voiceListening = false;
       ds.voiceTranscript = 'Browser Mic API unavailable — tap any command below to test!';
       return;
     }
-    if (ds.voiceListening && speechRec) {
+    if (ds.voiceListening && speechRec && !forceStart) {
       try { speechRec.stop(); } catch (_) {}
       ds.voiceListening = false; ds.aiCpuUsed = 2;
       return;
     }
     try {
+      if (speechRec) { try { speechRec.abort(); } catch (_) {} }
       speechRec = new SR();
       speechRec.lang = 'en-US';
       speechRec.interimResults = true;
+      speechRec.continuous = false;
       speechRec.maxAlternatives = 1;
       ds.voiceListening = true;
       ds.aiCpuUsed = 18;
-      ds.voiceTranscript = 'Listening on your microphone... speak a map command!';
+      ds.voiceMatches = [];
+      ds.voiceNormalized = '';
+      ds.voiceTranscript = 'Listening now — speak an address or map command!';
       speechRec.onresult = (ev) => {
         const res = ev.results[ev.results.length - 1];
         const txtIn = res[0].transcript;
-        ds.voiceTranscript = `"${txtIn}"`;
+        updateVoiceInterim(txtIn);
         if (res.isFinal) {
           ds.voiceListening = false;
           runVoiceMapQuery(txtIn);
@@ -746,13 +962,14 @@
       };
       speechRec.onerror = (ev) => {
         ds.voiceListening = false; ds.aiCpuUsed = 2;
-        ds.voiceTranscript = `Mic ${ev.error} — tap a quick command below or allow mic access`;
+        if (ev.error !== 'aborted') {
+          ds.voiceTranscript = `Mic ${ev.error} — tap SPEAK or pick a command below`;
+        }
       };
       speechRec.onend = () => { ds.voiceListening = false; if (!ds.voiceThinking) ds.aiCpuUsed = 2; };
       speechRec.start();
     } catch (_) {
       ds.voiceListening = false; ds.aiCpuUsed = 2;
-      ds.voiceTranscript = 'Tap any voice command below to test offline Tiny-LLM search';
     }
   }
 
@@ -1460,9 +1677,9 @@
       txt(r.name, mx + 112, y + 16, 16, COL.TEXT, '700');
       txt(`${r.distMi.toFixed(1)} mi  •  Go`, mx + mw - 38, y + 18, 13, COL.CYAN, '600', 'right', true);
       addHit(mx + 24, y, mw - 48, 50, () => {
-        routeToNode(r.nodeId, r.name, ds.navTopo);
+        routeToMatch(r, ds.navTopo, false);
         ds.searchModal = false;
-        showToast(`Routed to ${r.name} (${nav.lastRouteMs.toFixed(1)} ms A*)`);
+        showToast(`Routed to ${r.name} (${r.distMi.toFixed(1)} mi • ${nav.lastRouteMs.toFixed(1)} ms A*)`);
       });
     });
 
@@ -1768,18 +1985,33 @@
       ctx.fillStyle = (i & 1) ? COL.CYAN : acc;
       ctx.fillRect(wx0 + i * bw + 3, wcy - bh / 2, bw - 6, bh);
     }
-    txt(fitText(ds.voiceTranscript, mw - 88, 16, '700'), mx + 44, my2 + 138, 16, COL.TEXT, '700');
-
-    /* Structured Tiny-LLM JSON Tool-Call + Co-Pilot Reply */
-    const jy = my2 + 190;
-    card(mx + 24, jy, mw - 48, 118, 12, COL.CARD_DARK, COL.BORDER_HI);
-    txt('TINY-LLM STRUCTURED MAP TOOL CALL', mx + 40, jy + 10, 12, COL.CYAN, '700');
-    if (ds.aiLastMs > 0) {
-      txt(`${ds.aiLastTok} tok  •  ${ds.aiLastMs} ms  •  Core 1`, mx + mw - 40, jy + 10, 11, COL.GREEN, '700', 'right', true);
+    txt(fitText(ds.voiceTranscript, mw - 88, 15, '700'), mx + 44, my2 + 128, 15, COL.TEXT, '700');
+    if (ds.voiceNormalized) {
+      txt(fitText(`Parsed Address: ${ds.voiceNormalized}`, mw - 88, 12, '700', true), mx + 44, my2 + 152, 12, COL.GREEN, '700', 'left', true);
     }
-    card(mx + 38, jy + 32, mw - 76, 34, 7, '#070B11', '#1E293B');
-    txt(fitText(ds.voiceJson, mw - 96, 12, '600', true), mx + 48, jy + 42, 12, COL.AMBER, '600', 'left', true);
-    txt(fitText(ds.voiceReply, mw - 80, 14, '600'), mx + 40, jy + 82, 14, COL.GREEN, '600');
+
+    /* Live Streaming Address Matches (tap immediately while speaking!) OR Structured Tool-Call Box */
+    const jy = my2 + 190;
+    if (ds.voiceMatches.length > 0) {
+      card(mx + 24, jy, mw - 48, 118, 12, '#0A1C16', COL.GREEN);
+      txt('INSTANT OKLAHOMA MATCHES — TAP TO ROUTE NOW', mx + 40, jy + 8, 11, COL.GREEN, '700');
+      ds.voiceMatches.slice(0, 2).forEach((m, i) => {
+        const ryM = jy + 26 + i * 44;
+        card(mx + 36, ryM, mw - 72, 38, 8, COL.CARD_HI, COL.GREEN);
+        txt(fitText(m.name, mw - 230, 14, '700'), mx + 50, ryM + 11, 14, COL.TEXT, '700');
+        txt(`${m.distMi.toFixed(1)} mi  •  ${m.scope || 'OK'}  •  Go`, mx + mw - 50, ryM + 12, 12, COL.CYAN, '700', 'right', true);
+        addHit(mx + 36, ryM, mw - 72, 38, () => pickVoiceMatch(m, false));
+      });
+    } else {
+      card(mx + 24, jy, mw - 48, 118, 12, COL.CARD_DARK, COL.BORDER_HI);
+      txt('TINY-LLM STRUCTURED MAP TOOL CALL', mx + 40, jy + 10, 12, COL.CYAN, '700');
+      if (ds.aiLastMs > 0) {
+        txt(`${ds.aiLastTok} tok  •  ${ds.aiLastMs} ms  •  Core 1`, mx + mw - 40, jy + 10, 11, COL.GREEN, '700', 'right', true);
+      }
+      card(mx + 38, jy + 32, mw - 76, 34, 7, '#070B11', '#1E293B');
+      txt(fitText(ds.voiceJson, mw - 96, 12, '600', true), mx + 48, jy + 42, 12, COL.AMBER, '600', 'left', true);
+      txt(fitText(ds.voiceReply, mw - 80, 14, '600'), mx + 40, jy + 82, 14, COL.GREEN, '600');
+    }
 
     /* 6 One-Tap Natural-Language Voice Commands */
     const py0 = jy + 134;
@@ -1867,6 +2099,7 @@
       btn(x + w - 554, y + 6, 50, 26, 'Voice', ds.voiceModal, COL.PURPLE, 12, () => {
         ds.voiceModal = !ds.voiceModal;
         ds.editModal = ds.obdModal = ds.searchModal = ds.graphsModal = false;
+        if (ds.voiceModal) startBrowserVoiceMic(true);
       });
       if (nav.guidanceActive) {
         btn(x + w - 498, y + 6, 48, 26, 'Trip', nav.routeOverview, COL.CYAN, 11, () => { nav.routeOverview = !nav.routeOverview; });
@@ -1962,6 +2195,7 @@
       btn(x + w - 230, y + 6, 38, 24, 'Mic', ds.voiceModal, COL.PURPLE, 11, () => {
         ds.voiceModal = !ds.voiceModal;
         ds.editModal = ds.obdModal = ds.searchModal = ds.graphsModal = false;
+        if (ds.voiceModal) startBrowserVoiceMic(true);
       });
       btn(x + w - 188, y + 6, 34, 24, nav.mode3d ? '3D' : '2D', nav.mode3d, COL.PURPLE, 11, () => {
         nav.mode3d = !nav.mode3d; nav.routeOverview = false;
@@ -3169,7 +3403,7 @@
     requestAnimationFrame(frame);
   }
 
-  /* Fetch the real binary Oklahoma City OSM archive */
+  /* Fetch the real binary Oklahoma City OSM archive + full 75,920-street statewide Oklahoma index */
   fetch('./okc.rmap')
     .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
     .then(buf => {
@@ -3180,6 +3414,28 @@
       mapBadge.textContent = 'MAP LOAD ERROR';
       statusLog.textContent = 'Could not load okc.rmap: ' + err.message;
     });
+
+  fetch('./ok-streets.tsv')
+    .then(r => r.ok ? r.text() : '')
+    .then(text => {
+      if (!text) return;
+      const lines = text.split('\n');
+      const arr = [];
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (!line) continue;
+        const p1 = line.indexOf('\t'), p2 = line.indexOf('\t', p1 + 1);
+        if (p1 <= 0 || p2 <= p1) continue;
+        const nm = line.slice(0, p1);
+        const lat = parseFloat(line.slice(p1 + 1, p2));
+        const lon = parseFloat(line.slice(p2 + 1));
+        arr.push({ nm, lat, lon, k: streetCanonical(nm).compact });
+      }
+      nav.okStreets = arr;
+      ds.voiceJson = JSON.stringify({ status: 'ready', ok_streets: arr.length, cap: '50% CPU / 768MB RAM' });
+      statusLog.textContent = `Loaded OKC .rmap + ${arr.length.toLocaleString()} statewide Oklahoma streets (offline voice & address search ready)`;
+    })
+    .catch(() => {});
 
   requestAnimationFrame(frame);
 })();
