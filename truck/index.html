@@ -1,138 +1,67 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
-<title>RamOS — 2019 Ram 1500 12.1" VP4R Live Interactive Bench</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Drover for the 2019 Ram 1500</title>
+<meta name="description" content="A replacement head unit for a 2019 Ram 1500 Laramie, running here in your browser.">
+<meta name="theme-color" content="#23282b">
 <style>
-  :root {
-    --bg: #070a0f; --panel: #101723; --bdr: #223047;
-    --txt: #e5edf7; --mut: #7e92ad; --red: #dc2626;
-    --cyan: #38bdf8; --amb: #f59e0b; --grn: #22c55e;
-  }
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  body {
-    margin: 0; background: var(--bg); color: var(--txt);
-    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    min-height: 100vh; display: flex; flex-direction: column;
-    align-items: center; justify-content: center; padding: 14px;
-  }
-  .wrap {
-    display: flex; gap: 20px; align-items: flex-start;
-    flex-wrap: wrap; justify-content: center; width: 100%; max-width: 1200px;
-  }
-  .bezel {
-    background: linear-gradient(160deg, #161c26, #0a0e14);
-    border: 3px solid #2b3545; border-radius: 26px; padding: 12px;
-    box-shadow: 0 24px 70px rgba(0,0,0,.78);
-  }
-  .bezel-top {
-    display: flex; justify-content: space-between; align-items: center;
-    padding: 0 6px 8px; font-size: 11px; color: var(--mut); letter-spacing: .05em;
-  }
-  .dot {
-    width: 8px; height: 8px; border-radius: 50%; background: var(--grn);
-    display: inline-block; margin-right: 6px; box-shadow: 0 0 8px var(--grn);
-  }
-  canvas#screen {
-    display: block; width: min(460px, 92vw); aspect-ratio: 800 / 1280;
-    border-radius: 12px; background: #000; cursor: pointer;
-    touch-action: manipulation; border: 1px solid #1e293b;
-  }
-  .controls {
-    width: min(370px, 92vw); display: flex; flex-direction: column; gap: 11px;
-  }
-  .card {
-    background: var(--panel); border: 1px solid var(--bdr);
-    border-radius: 14px; padding: 13px;
-  }
-  .card h3 {
-    margin: 0 0 9px; font-size: 12px; text-transform: uppercase;
-    letter-spacing: .08em; color: var(--cyan);
-  }
-  .grid  { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
-  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-  .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-  button {
-    background: #182233; color: var(--txt); border: 1px solid #2c3d57;
-    border-radius: 9px; padding: 10px 8px; font-size: 13px; font-weight: 600;
-    cursor: pointer; transition: .12s;
-  }
-  button:hover { border-color: var(--cyan); background: #1e2c42; }
-  button:active { transform: scale(.97); }
-  button.active { border-color: var(--cyan); background: #12314a; color: #fff; }
-  .btn-red { border-color: #7f1d1d; background: #2b1115; color: #fca5a5; }
-  .btn-amb { border-color: #78350f; background: #2b1d0b; color: #fcd34d; }
-  .btn-grn { border-color: #14532d; background: #0d291a; color: #86efac; }
-  .hint { font-size: 11px; color: var(--mut); margin-top: 7px; line-height: 1.4; }
-  .log  { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--cyan); margin-top: 8px; min-height: 16px; }
-  .badge {
-    display: inline-block; padding: 2px 7px; border-radius: 6px;
-    font-size: 10px; font-weight: 700; background: #0c2336; color: var(--cyan);
-    border: 1px solid #1d4e73;
-  }
+:root{--g:#23282b;--p:#2e3539;--l:#4c575d;--t:#f1f3f1;--m:#b9c3c5;--a:#ffb454;--ink:#241500}
+*{box-sizing:border-box}
+html{color-scheme:dark;background:var(--g);color:var(--t);font:500 16px/1.45 "Barlow","Segoe UI",system-ui,sans-serif;-webkit-text-size-adjust:100%}
+body{margin:0;padding:20px max(16px,env(safe-area-inset-right)) 40px max(16px,env(safe-area-inset-left))}
+main{display:grid;grid-template-columns:auto minmax(300px,400px);gap:36px;justify-content:center;align-items:start}
+.unit{position:sticky;top:20px;background:#0d0f10;border-radius:26px;padding:16px 16px 12px;width:calc((100dvh - 118px)*.625 + 32px);min-width:392px;max-width:min(832px,calc(100vw - 480px))}
+canvas{display:block;width:100%;aspect-ratio:5/8;border-radius:8px;background:#000;touch-action:none;cursor:pointer;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.hard{display:flex;justify-content:center;padding-top:10px}
+.hard button{min-height:44px;background:#1c2022;border-color:#3a4246;padding:0 22px}
+h1{font-size:30px;line-height:1.15;margin:0 0 8px;font-weight:700}
+p{margin:0 0 14px;color:var(--m);max-width:62ch}
+h2{font-size:18px;margin:26px 0 10px;font-weight:700}
+.row{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px;margin-bottom:8px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+button{font:inherit;font-weight:600;color:var(--t);background:var(--p);border:1px solid var(--l);border-radius:10px;min-height:48px;padding:6px 12px;cursor:pointer}
+button:hover{border-color:var(--m)}
+button[aria-pressed=true]{background:var(--a);border-color:var(--a);color:var(--ink)}
+button:focus-visible,input:focus-visible,a:focus-visible,canvas:focus-visible{outline:3px solid var(--a);outline-offset:2px}
+label{display:flex;justify-content:space-between;color:var(--m);margin:12px 0 4px}
+label output{color:var(--t);font-weight:700}
+input[type=range]{width:100%;height:44px;margin:0;accent-color:var(--a)}
+.small{font-size:15px;margin-top:22px}
+a{color:var(--a)}
+#fail{display:none;padding:18px;background:#5b1f1a;color:#fff;border-radius:10px;margin:0 0 14px}
+@media(max-width:900px){body{padding-top:12px}main{grid-template-columns:minmax(0,560px);gap:22px}.unit{position:static;width:100%;min-width:0;max-width:none;padding:8px 8px 6px;border-radius:18px}}
 </style>
 </head>
 <body>
-<div class="wrap">
-  <div class="bezel">
-    <div class="bezel-top">
-      <span><span class="dot"></span>2019 RAM 1500 • 12.1" VP4R LIVE</span>
-      <span class="badge" id="mapBadge">LOADING OKC OSM...</span>
-    </div>
-    <canvas id="screen" width="800" height="1280"></canvas>
+<main>
+  <div class="unit">
+    <div id="fail" role="alert"></div>
+    <canvas id="screen" width="800" height="1280" tabindex="0" role="application" aria-label="Drover touchscreen"></canvas>
+    <div class="hard"><button id="off">Screen off button</button></div>
   </div>
-
-  <div class="controls">
-    <div class="card">
-      <h3>Physical Bezel Button (CAN-IHS)</h3>
-      <div class="grid">
-        <button class="btn-amb" id="btnScreenOff">SCREEN OFF (2-Stage)</button>
-        <button id="btnWake">Touch Screen Wake</button>
-      </div>
-      <div class="hint">Press 1 → Zero-fill single-color Stealth Wireframe (BL 18%)<br>Press 2 → Pure black Screen Off (BL 0%)</div>
+  <section aria-label="Truck controls">
+    <h1>Drover</h1>
+    <p>A replacement head unit for a 2019 Ram 1500 Laramie. The screen runs the truck’s own code. The gear on the screen opens themes, layouts, your truck’s features and the layout editor.</p>
+    <h2>Drive the truck</h2>
+    <div class="row" data-g="KEY"><button data-c="KEY=1">Key on</button><button data-c="KEY=0">Key off</button></div>
+    <div class="row" data-g="GEAR"><button data-c="GEAR=P" aria-label="Park">P</button><button data-c="GEAR=R" aria-label="Reverse">R</button><button data-c="GEAR=N" aria-label="Neutral">N</button><button data-c="GEAR=D" aria-label="Drive">D</button></div>
+    <label for="spd">Speed in Drive<output id="spdo">38 mph</output></label><input id="spd" type="range" min="0" max="80" value="38">
+    <div class="row" data-g="BLINK"><button data-c="BLINK=1">Left signal</button><button data-c="BLINK=0">Off</button><button data-c="BLINK=2">Right signal</button></div>
+    <div class="row" data-g="LIGHT"><button data-c="LIGHT=0">Day</button><button data-c="LIGHT=1">Dusk</button><button data-c="LIGHT=2">Night</button></div>
+    <p>With the key off, the radio stays on until you open a door. Circadian is the theme that changes with the light.</p>
+    <h2>Make something happen</h2>
+    <div class="two" id="tog">
+      <button data-on="DOOR=1" data-off="DOOR=0">Open a door</button><button data-on="BODY.GATE=1" data-off="BODY.GATE=0">Drop the tailgate</button>
+      <button data-on="BODY.LOCK=0" data-off="BODY.LOCK=1">Unlock the doors</button><button data-on="TPMS_FL=31" data-off="TPMS_FL=39">Low tire</button>
+      <button data-on="TRN=231" data-off="TRN=181">Hot transmission</button><button data-on="DTC=2" data-off="DTC=0">Engine fault codes</button>
+      <button data-on="LINK=0" data-off="LINK=1">Lose truck data</button><button data-on="STEER=60" data-off="STEER=0">Turn the wheel</button>
     </div>
-
-    <div class="card">
-      <h3>Gear Shifter (Auto 16:9 Reverse Cam)</h3>
-      <div class="grid4">
-        <button data-gear="P">P</button>
-        <button class="btn-red" data-gear="R">R</button>
-        <button data-gear="N">N</button>
-        <button class="btn-grn active" data-gear="D">D</button>
-      </div>
-    </div>
-
-    <div class="card">
-      <h3>Turn Signal (Auto Blind-Spot Modal)</h3>
-      <div class="grid3">
-        <button class="btn-amb" data-blink="1">◀ Left</button>
-        <button data-blink="0">Cancel</button>
-        <button class="btn-amb" data-blink="2">Right ▶</button>
-      </div>
-    </div>
-
-    <div class="card">
-      <h3>Cabin-Mic Stereo Auto-Tune (DSP)</h3>
-      <div class="grid">
-        <button class="btn-grn" id="btnOpenAudio">Open Mic Auto-EQ</button>
-        <button class="btn-amb" id="btnRunSweep">Run 4s Mic Sweep</button>
-      </div>
-      <div class="hint">Uses overhead cabin mic + DRA74x DSP to flatten cab resonance &amp; compensate highway road noise live.</div>
-    </div>
-
-    <div class="card">
-      <h3>OBD-II Read Mode & Home Wi-Fi</h3>
-      <div class="grid">
-        <button class="btn-red" id="btnDtcOn">Inject 2 DTCs</button>
-        <button class="btn-grn" id="btnDtcOff">Clear Sim DTCs</button>
-        <button class="btn-grn" id="btnWifiSync">Driveway Map Sync</button>
-        <button id="btnTowSwitch">Physical Tow/Haul</button>
-      </div>
-      <div class="log" id="statusLog">Real Oklahoma City OSM (47,419 roads) + Offline A* ready!</div>
-    </div>
-  </div>
-</div>
-<script src="./ramos-app.js"></script>
+    <div class="row" style="margin-top:8px"><button id="cold">Start it cold</button><button id="reset">Reset settings</button></div>
+    <p class="small">The truck, camera pictures and music here are stand-ins. The map is real Oklahoma City data, searched and routed on this page. Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. <a href="licenses.txt">Font licenses</a>.</p>
+  </section>
+</main>
+<script src="drover.js"></script>
 </body>
 </html>
