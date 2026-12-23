@@ -60,10 +60,11 @@
 
   const at = e => { const r = cv.getBoundingClientRect(); return [Math.max(0, Math.min(799, Math.round((e.clientX - r.left) / r.width * 800))), Math.max(0, Math.min(1279, Math.round((e.clientY - r.top) / r.height * 1280)))]; };
   const wire = () => {
-    let id = null;
-    cv.addEventListener('pointerdown', e => { if (id !== null || e.button) return; id = e.pointerId; try { cv.setPointerCapture(id); } catch {} x.w_touch(0, ...at(e)); });
-    cv.addEventListener('pointermove', e => { if (e.pointerId === id) x.w_touch(1, ...at(e)); });
-    const up = e => { if (e.pointerId === id) { id = null; x.w_touch(2, ...at(e)); } }; cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+    const f = [null, null], send = [(...a) => x.w_touch(...a), (...a) => x.w_touch2(...a)]; // two fingers
+    cv.addEventListener('pointerdown', e => { const i = f[0] === null ? 0 : f[1] === null ? 1 : -1; if (i < 0 || e.button) return; f[i] = e.pointerId; try { cv.setPointerCapture(e.pointerId); } catch {} send[i](0, ...at(e)); });
+    cv.addEventListener('pointermove', e => { const i = f.indexOf(e.pointerId); if (i >= 0) send[i](1, ...at(e)); });
+    const up = e => { const i = f.indexOf(e.pointerId); if (i >= 0) { f[i] = null; send[i](2, ...at(e)); } }; cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+    cv.addEventListener('wheel', e => { const d = (e.deltaY || e.deltaX) * (e.deltaMode === 1 ? 24 : 1), turn = e.shiftKey; if (x.w_wheel(...at(e), turn ? 1 : Math.exp(-Math.max(-240, Math.min(240, d)) * (e.ctrlKey ? .01 : .0022)), turn ? d * .003 : 0)) e.preventDefault(); }, { passive: false });
     cv.addEventListener('contextmenu', e => e.preventDefault());
     $('#off').onclick = () => pass(x.w_line, 'EVT SCREEN_OFF');
     for (const b of document.querySelectorAll('[data-c]')) b.onclick = () => sim(b.dataset.c);
@@ -78,7 +79,7 @@
     const { instance } = await WebAssembly.instantiate(await get('drover.wasm'), { wasi_snapshot_preview1: wasi, env: { js_sound: sound, js_save: (p, n) => store.set(dec.decode(mem().slice(p, p + n))) } });
     x = instance.exports; if (x._initialize) x._initialize(); tmp = x.w_alloc(4096);
     px = pass(p => x.w_init(p, matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 0), store.get()); if (!px) throw new Error('fonts failed to load');
-    window.drover = { state, sim, tap: (a, b) => { x.w_touch(0, a, b); x.w_touch(2, a, b); }, touch: (p, a, b) => x.w_touch(p, a, b), say: s => pass(x.w_voice, s), line: s => pass(x.w_line, s) };
+    window.drover = { state, sim, tap: (a, b) => { x.w_touch(0, a, b); x.w_touch(2, a, b); }, touch: (p, a, b) => x.w_touch(p, a, b), touch2: (p, a, b) => x.w_touch2(p, a, b), say: s => pass(x.w_voice, s), line: s => pass(x.w_line, s) };
     wire(); requestAnimationFrame(frame); sync();
     map.then(m => { if (!x.w_map(...m.flatMap(f => [blob(f), f.length]))) throw new Error('the map files are damaged'); }).catch(fail);
   })().catch(fail);
