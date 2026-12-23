@@ -74,12 +74,12 @@
   const get = async u => { const r = await fetch(u); if (!r.ok) throw new Error(u + ' answered ' + r.status); return new Uint8Array(await r.arrayBuffer()); };
   const fail = e => { const f = $('#fail'); f.style.display = 'block'; f.textContent = 'The screen couldn’t start: ' + e.message + '. Reload to try again.'; console.error(e); };
   (async () => {
-    const map = get('okc.rmap'), streets = get('ok-streets.tsv'); map.catch(() => {}); streets.catch(() => {});
+    const map = Promise.all(['tiles.dmap', 'roads.dnet', 'names.didx', 'nation.dlin'].map(f => get('map/' + f))); map.catch(() => {});
     const { instance } = await WebAssembly.instantiate(await get('drover.wasm'), { wasi_snapshot_preview1: wasi, env: { js_sound: sound, js_save: (p, n) => store.set(dec.decode(mem().slice(p, p + n))) } });
     x = instance.exports; if (x._initialize) x._initialize(); tmp = x.w_alloc(4096);
     px = pass(p => x.w_init(p, matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 0), store.get()); if (!px) throw new Error('fonts failed to load');
     window.drover = { state, sim, tap: (a, b) => { x.w_touch(0, a, b); x.w_touch(2, a, b); }, touch: (p, a, b) => x.w_touch(p, a, b), say: s => pass(x.w_voice, s), line: s => pass(x.w_line, s) };
     wire(); requestAnimationFrame(frame); sync();
-    map.then(m => { if (!x.w_map(blob(m), m.length)) throw new Error('the map file is damaged'); return streets; }).then(s => x.w_streets(blob(s), s.length)).catch(fail);
+    map.then(m => { if (!x.w_map(...m.flatMap(f => [blob(f), f.length]))) throw new Error('the map files are damaged'); }).catch(fail);
   })().catch(fail);
 })();
