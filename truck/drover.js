@@ -3,7 +3,7 @@
 (() => {
   const $ = s => document.querySelector(s), cv = $('#screen'), g = cv.getContext('2d', { alpha: false }), KEY = 'drover.settings';
   const enc = new TextEncoder(), dec = new TextDecoder();
-  const WASM = 'e4cca938fb25';
+  const WASM = 'ec3fa2343dcd';
   let x, px = 0, img = null, buf = null, last = 0, fps = 60, ms = 2, spoke = 0, timer = 0;
   const mem = () => new Uint8Array(x.memory.buffer);
   const str = p => { const m = mem(); let e = p; while (m[e]) e++; return dec.decode(m.slice(p, e)); };
@@ -55,7 +55,7 @@
   const frame = t => {
     requestAnimationFrame(frame); const dt = last ? (t - last) / 1000 : 0; last = t; const a = performance.now(); x.w_frame(dt, fps, ms);
     if (buf !== x.memory.buffer) { buf = x.memory.buffer; img = new ImageData(new Uint8ClampedArray(buf, px, 800 * 1280 * 4), 800, 1280); }
-    g.putImageData(img, 0, 0); if (cover) { cover.remove(); cover = null; } if (x.w_map_retry()) load(); ms += (performance.now() - a - ms) * .05; if (dt > 0) fps += (1 / dt - fps) * .05;
+    g.putImageData(img, 0, 0); if (cover) { cover.remove(); cover = null; } if (x.w_map_retry()) { tall = 0; load(); } if (!tall && !busy && have & TOPO && x.w_topo_want()) heights(); ms += (performance.now() - a - ms) * .05; if (dt > 0) fps += (1 / dt - fps) * .05;
     voice(); if (++timer % 30 === 0) sync();
   };
 
@@ -77,7 +77,7 @@
   const get = async u => { const r = await fetch(u); if (!r.ok) throw new Error(u + ' answered ' + r.status); return new Uint8Array(await r.arrayBuffer()); };
 
   // ---------- The map, in parts. The build fills in each file's version and full size. Parts are kept in the browser, so a new build only fetches what changed.
-  const MAP = {"guide.dgde": ["3a218018c4ef", 764057], "houses.dhse": ["2038613f648a", 12944660], "names.didx": ["bf5a950f95a1", 4509784], "nation.dlin": ["409cbb4c6b11", 18832], "roads.dnet": ["ea63fd021975", 1844636], "start.dmap": ["1860080596d0", 2211104], "tiles.dmap": ["615661d2ee06", 18962234]}, wait = ms => new Promise(r => setTimeout(r, ms));
+  const MAP = {"guide.dgde": ["3a218018c4ef", 764057], "heights.dhgt": ["5d535d0cee46", 31496832], "houses.dhse": ["2038613f648a", 12944660], "names.didx": ["bf5a950f95a1", 4509784], "nation.dlin": ["409cbb4c6b11", 18832], "near.dhgt": ["c59cf130709a", 4496400], "roads.dnet": ["ea63fd021975", 1844636], "start.dmap": ["1860080596d0", 2211104], "tiles.dmap": ["615661d2ee06", 18962234]}, wait = ms => new Promise(r => setTimeout(r, ms));
   const kept = 'caches' in window ? caches.open('drover-map').catch(() => null) : Promise.resolve(null);
   const part = async (name, note) => {
     const [v, size] = MAP[name], url = 'map/' + name + '?v=' + v, box = await kept;
@@ -93,7 +93,7 @@
       } catch (e) { note(0); if (go === 2) throw e; await wait(go ? 3000 : 1000); } finally { clearTimeout(dog); }
     }
   };
-  const NET = 1, NAMES = 2, GUIDE = 4, HOUSES = 8, ALL = 16, REST = [[[GUIDE, 'guide.dgde'], [NET, 'roads.dnet'], [NAMES, 'names.didx']], [[ALL, 'tiles.dmap']], [[HOUSES, 'houses.dhse']]];
+  const NET = 1, NAMES = 2, GUIDE = 4, HOUSES = 8, ALL = 16, TOPO = 32, REST = [[[GUIDE, 'guide.dgde'], [NET, 'roads.dnet'], [NAMES, 'names.didx']], [[ALL, 'tiles.dmap']], [[HOUSES, 'houses.dhse'], [TOPO, 'near.dhgt']]];
   let cover = $('#wait'), have = 0, begun = false, busy = false;
   const pieces = () => { const F = ['start.dmap', 'nation.dlin'], at = [0, 0], all = F.reduce((s, f) => s + MAP[f][1], 0); return Promise.all(F.map((f, i) => part(f, n => { at[i] = n; if (x) x.w_map_note(0, Math.round((at[0] + at[1]) / all * 100)); }))); };
   let first = null;
@@ -110,13 +110,15 @@
     }));
     busy = false; try { const box = await kept; if (box) for (const q of await box.keys()) { const u = new URL(q.url), f = u.pathname.split('/').pop(); if (!MAP[f] || u.search !== '?v=' + MAP[f][0]) box.delete(q); } } catch {} // older builds
   };
+  let tall = 0; // the whole state's heights: 1 on the way, 2 here, -1 failed until someone taps Try again
+  const heights = async () => { tall = 1; try { const f = 'heights.dhgt', b = await part(f, n => x.w_map_note(TOPO, Math.round(n / MAP[f][1] * 100))); if (!x.w_map_add(TOPO, blob(b), b.length)) throw new Error(f + ' is damaged'); tall = 2; } catch (e) { console.warn('map:', e.message); x.w_map_note(TOPO, -1); tall = -1; } };
   const fail = e => { const f = $('#fail'); f.style.display = 'block'; if (cover) cover.remove(); f.textContent = 'The screen couldn’t start: ' + e.message + '. Reload to try again.'; console.error(e); };
   (async () => {
     first = pieces(); first.catch(() => {}); // alongside the program itself
     const { instance } = await WebAssembly.instantiate(await get('drover.wasm?v=' + WASM), { wasi_snapshot_preview1: wasi, env: { js_sound: sound, js_save: (p, n) => store.set(dec.decode(mem().slice(p, p + n))) } });
     x = instance.exports; if (x._initialize) x._initialize(); tmp = x.w_alloc(4096);
     px = pass(p => x.w_init(p, matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 0), store.get()); if (!px) throw new Error('fonts failed to load');
-    window.drover = { map: () => ({ begun, have }), state, sim, tap: (a, b) => { x.w_touch(0, a, b); x.w_touch(2, a, b); }, touch: (p, a, b) => x.w_touch(p, a, b), touch2: (p, a, b) => x.w_touch2(p, a, b), say: s => pass(x.w_voice, s), line: s => pass(x.w_line, s) };
+    window.drover = { map: () => ({ begun, have, tall }), state, sim, tap: (a, b) => { x.w_touch(0, a, b); x.w_touch(2, a, b); }, touch: (p, a, b) => x.w_touch(p, a, b), touch2: (p, a, b) => x.w_touch2(p, a, b), say: s => pass(x.w_voice, s), line: s => pass(x.w_line, s) };
     wire(); requestAnimationFrame(frame); sync();
     load();
   })().catch(fail);
