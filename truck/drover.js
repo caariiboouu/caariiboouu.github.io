@@ -3,7 +3,7 @@
 (() => {
   const $ = s => document.querySelector(s), cv = $('#screen'), g = cv.getContext('2d', { alpha: false }), KEY = 'drover.settings';
   const enc = new TextEncoder(), dec = new TextDecoder();
-  const WASM = 'e4cdd369fd52';
+  const WASM = '95472884909e';
   let x, px = 0, img = null, buf = null, last = 0, fps = 60, ms = 2, spoke = 0, timer = 0;
   const mem = () => new Uint8Array(x.memory.buffer);
   const str = p => { const m = mem(); let e = p; while (m[e]) e++; return dec.decode(m.slice(p, e)); };
@@ -77,7 +77,7 @@
   const get = async u => { const r = await fetch(u); if (!r.ok) throw new Error(u + ' answered ' + r.status); return new Uint8Array(await r.arrayBuffer()); };
 
   // ---------- The map, in parts. The build fills in each file's version and full size. Parts are kept in the browser, so a new build only fetches what changed.
-  const MAP = {"guide.dgde": ["3903aec41fa5", 764183], "heights.dhgt": ["5d535d0cee46", 31496832], "houses.dhse": ["2038613f648a", 12944660], "names.didx": ["73a6b131d362", 4509468], "nation.dlin": ["6e26791416c3", 18812], "near.dhgt": ["c59cf130709a", 4496400], "roads.dnet": ["9d0502b944bf", 1843612], "start.dmap": ["21e4bad317c4", 2398608], "tiles.dmap": ["b9d31d9a74a9", 21057847]}, wait = ms => new Promise(r => setTimeout(r, ms));
+  const MAP = {"guide.dgde": ["3903aec41fa5", 764183], "heights.dhgt": ["5d535d0cee46", 31496832], "houses.dhse": ["2038613f648a", 12944660], "names.didx": ["73a6b131d362", 4509468], "nation.dlin": ["6e26791416c3", 18812], "near.dhgt": ["c59cf130709a", 4496400], "roads.dnet": ["9d0502b944bf", 1843612], "start.dmap": ["1aba14ce84d4", 2729120], "tiles.dmap": ["c19054402505", 31568098]}, wait = ms => new Promise(r => setTimeout(r, ms));
   const kept = 'caches' in window ? caches.open('drover-map').catch(() => null) : Promise.resolve(null);
   const part = async (name, note) => {
     const [v, size] = MAP[name], url = 'map/' + name + '?v=' + v, box = await kept;
