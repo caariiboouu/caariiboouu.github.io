@@ -3,7 +3,7 @@
 (() => {
   const $ = s => document.querySelector(s), cv = $('#screen'), g = cv.getContext('2d', { alpha: false }), KEY = 'drover.settings';
   const enc = new TextEncoder(), dec = new TextDecoder();
-  const WASM = '0b1cc46a7a7a';
+  const WASM = '58255a83fbb6';
   let x, px = 0, img = null, buf = null, last = 0, fps = 60, ms = 2, spoke = 0, timer = 0;
   const mem = () => new Uint8Array(x.memory.buffer);
   const str = p => { const m = mem(); let e = p; while (m[e]) e++; return dec.decode(m.slice(p, e)); };
