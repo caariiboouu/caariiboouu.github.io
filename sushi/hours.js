@@ -18,11 +18,11 @@ export function parseHours(lines) {
   return week;
 }
 
-/** Whether a place is open at an instant, in Oklahoma time. Null when hours are unknown. */
-export function openState(week, now = new Date()) {
+/** Whether a place is open at an instant, in the metro's local time zone. Null when hours are unknown. */
+export function openState(week, now = new Date(), timeZone = 'America/Chicago') {
   if (!week) return null;
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
-    timeZone: 'America/Chicago', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    timeZone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   }).formatToParts(now).map(p => [p.type, p.value]));
   const day = DAYS.indexOf(parts.weekday.slice(0, 2)), min = +parts.hour * 60 + +parts.minute;
   const hit = week[day].find(([s, e]) => min >= s && min < e)

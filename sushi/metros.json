@@ -1,0 +1,74 @@
+{
+  "defaultMetro": "okc",
+  "metros": [
+    {
+      "id": "okc",
+      "name": "Oklahoma City",
+      "short": "OKC",
+      "title": "Sushi around Oklahoma City",
+      "subtitle": "Oklahoma City metro",
+      "state": "OK",
+      "timeZone": "America/Chicago",
+      "center": [
+        -97.53,
+        35.5
+      ],
+      "zoom": 9.6,
+      "dataFile": "data-okc.json",
+      "places": 87,
+      "menus": 29,
+      "inspections": 78,
+      "medianMiso": 3.98,
+      "medianSalmon": 6.93,
+      "metroBasket": 47.86,
+      "topScore": 82.8,
+      "topPlace": "Tokyo Japanese Restaurant"
+    },
+    {
+      "id": "dfw",
+      "name": "Richardson / DFW",
+      "short": "DFW",
+      "title": "Sushi around Richardson & DFW",
+      "subtitle": "Within 20 miles of Richardson, TX",
+      "state": "TX",
+      "timeZone": "America/Chicago",
+      "center": [
+        -96.73,
+        32.95
+      ],
+      "zoom": 10.1,
+      "dataFile": "data-dfw.json",
+      "places": 38,
+      "menus": 18,
+      "inspections": 8,
+      "medianMiso": 4,
+      "medianSalmon": 8.5,
+      "metroBasket": 38.7,
+      "topScore": 82.8,
+      "topPlace": "Tatsu Dallas"
+    },
+    {
+      "id": "pdx",
+      "name": "Portland / Clackamas",
+      "short": "Portland",
+      "title": "Sushi around Clackamas & Portland",
+      "subtitle": "Within 20 miles of Clackamas, OR",
+      "state": "OR",
+      "timeZone": "America/Los_Angeles",
+      "center": [
+        -122.58,
+        45.45
+      ],
+      "zoom": 10.3,
+      "dataFile": "data-pdx.json",
+      "places": 36,
+      "menus": 22,
+      "inspections": 0,
+      "medianMiso": 4,
+      "medianSalmon": 9.9,
+      "metroBasket": 44.9,
+      "topScore": 84.3,
+      "topPlace": "Kaede"
+    }
+  ]
+}
