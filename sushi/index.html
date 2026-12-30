@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://tiles.openfreemap.org; connect-src 'self' https://tiles.openfreemap.org; worker-src blob:; base-uri 'none'; form-action 'none'">
+<title>Sushi around Oklahoma City</title>
+<meta name="description" content="Every sushi spot we could find in the Oklahoma City metro, scored from several review sites and mapped.">
+<meta name="theme-color" content="#17332B">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%2317332B'/%3E%3Ccircle cx='16' cy='16' r='11' fill='%23fff'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%23C8373F'/%3E%3C/svg%3E">
+<link rel="preload" href="assets/fonts/barlow-condensed-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/maplibre-gl.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="map-wrap">
+  <div id="map" aria-label="Map of sushi restaurants"></div>
+  <p id="map-error" hidden>The map couldn’t load. The list still has every place, with directions.</p>
+  <div class="legend" aria-hidden="true"><span id="legend-low"></span><i></i><span id="legend-high"></span></div>
+</div>
+
+<main class="slip">
+  <header>
+    <h1>Sushi around Oklahoma City</h1>
+    <p id="summary">Loading the list…</p>
+  </header>
+
+  <form class="filters" id="filters" role="search">
+    <input type="search" id="q" placeholder="Search by name or street" aria-label="Search by name or street" autocomplete="off">
+    <div class="selects">
+      <label>Area <select id="area"><option value="">Whole metro</option></select></label>
+      <label>Sort <select id="sort"><option value="score">Score</option><option value="reviews">Most reviews</option><option value="near">Nearest to me</option></select></label>
+    </div>
+    <div class="toggles" role="group" aria-label="Show only">
+      <button type="button" data-filter="picks" aria-pressed="false">My picks</button>
+      <button type="button" data-filter="open" aria-pressed="false">Open now</button>
+      <button type="button" data-filter="award" aria-pressed="false">Local awards</button>
+      <button type="button" data-filter="omakase" aria-pressed="false">Omakase</button>
+      <button type="button" data-filter="ayce" aria-pressed="false">All you can eat</button>
+      <button type="button" data-filter="sushi" aria-pressed="false">Sushi first</button>
+    </div>
+  </form>
+
+  <p id="status" role="status"></p>
+  <ol id="list"></ol>
+  <div id="empty" hidden><p id="empty-text"></p><button type="button" id="reset">Show the whole metro</button></div>
+
+  <footer>
+    <details>
+      <summary>How the score works</summary>
+      <div id="method"></div>
+    </details>
+    <details>
+      <summary>Recently closed</summary>
+      <ul id="closed"></ul>
+    </details>
+    <p>Locations from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> and the US Census geocoder. Ratings belong to the sites they came from. This page isn’t affiliated with any of them.</p>
+  </footer>
+</main>
+<script src="assets/maplibre-gl.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
