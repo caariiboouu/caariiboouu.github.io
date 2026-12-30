@@ -88,6 +88,23 @@ function row(p) {
 }
 function makiIcon(p) { const s = maki(p); s.setAttribute('class', 'maki'); return s; }
 
+const signed = x => `${x < 0 ? '−' : '+'}${Math.abs(x).toFixed(2)}`;
+const violations = n => n === 0 ? 'no violations' : n === 1 ? '1 violation' : `${n} violations`;
+
+/** The sum behind the score. Left out when star ratings are all there is. */
+function sumUp(p) {
+  const extra = [['Food score', p.parts.food], ['Local awards and reviews', p.parts.awards], ['Health inspections', p.parts.inspections]].filter(([, v]) => v);
+  if (!extra.length) return [];
+  return [el('table', { class: 'sum' }, el('tbody', {},
+    el('tr', {}, el('th', { scope: 'row' }, 'Star ratings, combined'), el('td', {}, p.parts.reviews.toFixed(2))),
+    extra.map(([name, v]) => el('tr', {}, el('th', { scope: 'row' }, name), el('td', {}, signed(v)))),
+    el('tr', {}, el('th', { scope: 'row' }, 'Score'), el('td', {}, p.score.toFixed(2)))))];
+}
+function inspected(i) {
+  const usual = i.visits && ` Over three years it averages ${i.average.toFixed(1)} violations per inspection, against ${i.countyAverage.toFixed(1)} for the ${i.county} County places on this map. Return visits within 30 days count as one inspection, at the highest count.`;
+  return el('p', {}, `Last health inspection ${day(i.last)}: ${violations(i.found)}.`, usual, ' ', link(data.inspectionSite, 'State records'));
+}
+
 function details(p) {
   const s = openState(p.hours), out = [];
   if (s) {
@@ -99,10 +116,12 @@ function details(p) {
   const to = encodeURIComponent(`${p.name}, ${p.address}, ${p.area}, OK`);
   out.push(el('div', { class: 'links' }, link(`https://www.google.com/maps/dir/?api=1&destination=${to}`, 'Directions'),
     p.phone && el('a', { href: `tel:+1${p.phone.replace(/\D/g, '')}` }, p.phone), p.website && link(p.website, 'Website')));
+  if (p.parts) out.push(...sumUp(p));
   if (p.ratings.length) out.push(el('table', {},
     el('thead', {}, el('tr', {}, ...['Site', 'Stars', 'Reviews', 'As of'].map(h => el('th', { scope: 'col' }, h)))),
-    el('tbody', {}, p.ratings.map(r => el('tr', {}, el('td', {}, link(r.url, SITE[r.source]), r.source !== 'restaurantji' && el('small', {}, r.snapshot ? `${r.via}. Seen ${day(r.asOf)}.` : r.via)),
+    el('tbody', {}, p.ratings.map(r => el('tr', {}, el('td', {}, link(r.url, SITE[r.source]), r.food && el('small', {}, `Food alone: ${r.food.toFixed(1)}`), r.source !== 'restaurantji' && el('small', {}, r.snapshot ? `${r.via}. Seen ${day(r.asOf)}.` : r.via)),
       el('td', {}, r.rating.toFixed(1)), el('td', {}, r.count.toLocaleString('en-US')), el('td', {}, r.snapshot ? 'Undated' : day(r.asOf)))))));
+  if (p.inspection) out.push(inspected(p.inspection));
   if (p.ratingNote) out.push(el('p', {}, p.ratingNote));
   if (p.focus === 'partial') out.push(el('p', {}, 'Sushi is only part of the menu here, and the score covers the whole restaurant.'));
   if (p.accolades.length) out.push(el('ul', {}, p.accolades.map(a => el('li', {}, link(a.url, a.title), ` ${a.publisher}, ${a.year}`))));
@@ -135,7 +154,8 @@ function select(id, from) {
   li.classList.add('on'); li.querySelector('.open').setAttribute('aria-expanded', 'true');
   pins.get(id)?.classList.add('on');
   popup?.remove();
-  if (from !== 'list') li.scrollIntoView({ block: phone.matches ? 'start' : 'center', behavior: calm.matches ? 'auto' : 'smooth' });
+  // Centring a row taller than the window would push its name off the top.
+  if (from !== 'list') li.scrollIntoView({ block: phone.matches || li.offsetHeight > innerHeight * 0.8 ? 'start' : 'center', behavior: calm.matches ? 'auto' : 'smooth' });
   if (map && from !== 'map') map.easeTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), 12.5), duration: calm.matches ? 0 : 500 });
 }
 
@@ -189,12 +209,15 @@ function method() {
   const o = data.offsets, say = (k, v) => `${SITE[k]} runs ${Math.abs(v).toFixed(2)} stars ${v < 0 ? 'harsher' : 'kinder'}`;
   const rest = Object.entries(o).filter(([k]) => k !== 'restaurantji').map(([k, v]) => say(k, v)).join(' and ');
   $('method').append(...[
-    'Every place gets one score out of 5, built from its star ratings on each review site.',
+    'Every place gets one score out of 5. It starts with its star ratings from each review site, then food scores, local awards and health inspections nudge it up or down.',
     `Sites grade differently. Among places they share, ${rest} than Restaurantji, so each rating is adjusted before they’re combined.`,
     `Ratings with more reviews count for more, and older ones count for less. Places with few reviews are pulled toward the metro average of ${data.metroAverage.toFixed(2)} until more people weigh in.`,
+    'Food score: Restaurantji also rates food on its own. A place whose food beats its overall rating by more than usual goes up, and one that trails goes down, by 0.15 at most.',
+    'Local awards and reviews: wins, runner-up spots and good reviews from local publications add up to 0.10, and fade with age. They can only help.',
+    'Health inspections: the last three years of state records move a score by 0.05 at most, depending on violations per inspection against other places here in the same county. Return visits within 30 days count as one inspection, at the highest count. An inspection is a snapshot of one day, so it counts for little.',
+    'Places with no star ratings get no score. Small gaps between scores don’t mean much.',
     'Restaurantji pools reviews from Google, Facebook, Yelp and others, so the sites overlap and more sites doesn’t always mean more opinions.',
-    'Local awards are shown but don’t change the score. Small gaps between scores don’t mean much.',
-    'OpenTable numbers, and some Yelp ones, were seen in web search results and not on the site itself, so they count half as much. Each place shows where its numbers came from.',
+    'OpenTable numbers, and about half the Yelp ones, were seen in web search results and not on the site itself, so they count half as much. Each place shows where its numbers came from.',
   ].map(t => el('p', {}, t)));
 }
 
@@ -205,7 +228,7 @@ async function start() {
   const scored = data.places.filter(p => p.score).map(p => p.score).sort((a, b) => a - b);
   low = scored[Math.floor(scored.length * .05)]; high = scored[Math.floor(scored.length * .98)];
   $('legend-low').textContent = low.toFixed(1); $('legend-high').textContent = high.toFixed(1);
-  $('summary').textContent = `${data.places.length} places, scored from ${data.ratingCount} ratings on ${Object.keys(data.offsets).length} review sites. Tick the ones you want to try. Updated ${day(data.updated)}.`;
+  $('summary').textContent = `${data.places.length} places, scored from ${data.ratingCount} ratings on ${Object.keys(data.offsets).length} review sites, plus food scores, local awards and health inspections. Tick the ones you want to try. Updated ${day(data.updated)}.`;
   const count = Map.groupBy(data.places, p => p.area);
   $('area').append(...[...count].sort((a, b) => b[1].length - a[1].length).map(([a, l]) => el('option', { value: a }, `${a} (${l.length})`)));
   for (const p of data.places) rows.set(p.id, row(p));

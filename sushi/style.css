@@ -80,6 +80,8 @@ header p { margin: 0; color: var(--nori-soft); max-width: 44ch; }
 .more th, .more td { padding: 5px 0 5px 14px; border-bottom: 1px solid var(--print); text-align: right; vertical-align: top; }
 .more th:first-child, .more td:first-child { text-align: left; padding-left: 0; }
 .more td:last-child { white-space: nowrap; }
+.more .sum th { font-size: inherit; color: inherit; font-weight: 400; }
+.more .sum tr:last-child > * { border-bottom: 0; border-top: 2px solid var(--nori); font-weight: 700; }
 .more small { display: block; font-size: 13.5px; font-weight: 400; line-height: 1.35; color: var(--nori-soft); }
 .more td small { max-width: 24ch; }
 .more ul { margin: 0 0 12px; padding: 0; list-style: none; }
