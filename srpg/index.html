@@ -224,7 +224,7 @@
     .hero-card {
       background: rgba(12, 18, 30, 0.86); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
       border: 1px solid rgba(100, 142, 202, 0.45); border-radius: 10px;
-      padding: 6px 10px; min-width: 126px; cursor: pointer; text-align: left;
+      padding: 5px 8px; min-width: 114px; cursor: pointer; text-align: left;
       display: flex; flex-direction: column; gap: 3px; transition: border-color 140ms ease, transform 90ms ease;
     }
     .hero-card:hover { border-color: #8fd2ff; }
@@ -250,8 +250,57 @@
     .hero-tstam-track { width: 100%; height: 5px; border-radius: 3px; background: rgba(255,255,255,0.12); overflow: hidden; }
     .hero-tstam-fill { height: 100%; background: linear-gradient(90deg, #22d3ee, #60a5fa); transition: width 60ms linear; }
     .hero-cast-fill { height: 2px; background: #ffb703; margin-top: 1px; width: 0%; }
+
+    /* Combat Feedback Toast (Parry / Guard / Evade / Heal / Volley) */
+    #combat-toast {
+      position: fixed; top: 124px; left: 50%; transform: translateX(-50%) translateY(-6px);
+      z-index: 15; pointer-events: none;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px; font-weight: 800; letter-spacing: 0.04em;
+      padding: 6px 14px; border-radius: 16px;
+      background: rgba(14, 22, 38, 0.92); border: 1.5px solid #ffd166; color: #fff8dc;
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.48);
+      opacity: 0; transition: opacity 180ms ease, transform 180ms ease; white-space: nowrap;
+    }
+    #combat-toast.visible { opacity: 1; transform: translateX(-50%) translateY(0); }
+    #combat-toast.parry { background: rgba(176, 118, 12, 0.95); border-color: #fff08a; color: #ffffff; box-shadow: 0 0 22px rgba(255, 214, 72, 0.72); }
+    #combat-toast.guard { background: rgba(24, 82, 148, 0.94); border-color: #7dd3fc; color: #e8f8ff; }
+    #combat-toast.evade { background: rgba(14, 116, 144, 0.94); border-color: #67e8f9; color: #ecfeff; }
+    #combat-toast.heal  { background: rgba(16, 118, 68, 0.94); border-color: #6ee7b7; color: #ecfdf5; }
+    #combat-toast.interrupt { background: rgba(154, 42, 26, 0.94); border-color: #fca5a5; color: #fef2f2; }
+    #combat-toast.volley, #combat-toast.magic { background: rgba(92, 42, 148, 0.94); border-color: #d8b4fe; color: #faf5ff; }
+
+    /* Bottom-Center Attacks / Guard / Evade / Magic Hotbar (GPU mode) */
+    #combat-bar {
+      position: fixed; left: 59%; bottom: 14px; transform: translateX(-50%); z-index: 12;
+      display: none; align-items: stretch; gap: 4px; flex-wrap: nowrap;
+      background: rgba(10, 16, 28, 0.86); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(110, 155, 224, 0.42); border-radius: 12px;
+      padding: 5px 6px; box-shadow: 0 6px 22px rgba(0, 0, 0, 0.42);
+    }
+    @media (max-width: 1180px) {
+      #combat-bar { left: 50%; bottom: 92px; flex-wrap: wrap; justify-content: center; max-width: calc(100vw - 24px); }
+    }
+    .skill-btn {
+      background: rgba(24, 38, 64, 0.92); border: 1px solid rgba(110, 152, 214, 0.48);
+      border-radius: 8px; padding: 4px 6px; min-width: 58px;
+      display: flex; flex-direction: column; align-items: center; gap: 1px;
+      color: #eef5ff; cursor: pointer; transition: border-color 120ms ease, background 120ms ease, transform 80ms ease;
+    }
+    .skill-btn:hover { background: rgba(38, 62, 102, 0.96); border-color: #8fd2ff; }
+    .skill-btn.guard-on { background: rgba(168, 118, 16, 0.95); border-color: #ffe066; box-shadow: 0 0 12px rgba(255, 218, 72, 0.55); }
+    .skill-btn.evade-on { background: rgba(14, 124, 154, 0.95); border-color: #67e8f9; box-shadow: 0 0 12px rgba(103, 232, 249, 0.55); }
+    .skill-btn.magic { background: rgba(44, 28, 78, 0.90); border-color: rgba(168, 130, 246, 0.52); }
+    .skill-btn.magic:hover { background: rgba(68, 42, 118, 0.95); border-color: #d8b4fe; }
+    .skill-btn.heal { background: rgba(16, 72, 52, 0.90); border-color: rgba(94, 234, 172, 0.52); }
+    .skill-btn.heal:hover { background: rgba(24, 102, 72, 0.95); border-color: #86efac; }
+    .skill-key { font-family: ui-monospace, Menlo, monospace; font-size: 9px; font-weight: 700; color: #ffd166; }
+    .skill-name { font-size: 10px; font-weight: 700; white-space: nowrap; }
+    .skill-sep { width: 1px; background: rgba(120, 160, 220, 0.30); margin: 2px 2px; }
+    #move-badge.guard { background: rgba(168, 118, 16, 0.92); border-color: #ffe066; color: #fffbeb; }
+    #move-badge.evade { background: rgba(14, 124, 154, 0.92); border-color: #67e8f9; color: #ecfeff; }
   </style>
-  <script type="module" crossorigin src="./assets/main-kIU_b3tH.js"></script>
+  <script type="module" crossorigin src="./assets/main-DGpP-AfD.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/shaders-O_fiRQwh.js">
 </head>
 <body>
@@ -346,6 +395,34 @@
       <button id="btn-rewind-sand">⏳ Rewind [U]</button>
     </div>
   </div>
+  <div id="combat-toast"></div>
   <div id="party-bar"></div>
+  <div id="combat-bar">
+    <button class="skill-btn" id="sk-primary" title="Primary Class Attack [Left-Click / J]">
+      <span class="skill-key">LMB</span><span class="skill-name" id="sk-primary-name">⚔️ Cleave</span>
+    </button>
+    <button class="skill-btn" id="sk-special" title="Heavy / Special Class Attack [Right-Click / X]">
+      <span class="skill-key">RMB/X</span><span class="skill-name" id="sk-special-name">💥 Slam</span>
+    </button>
+    <button class="skill-btn" id="sk-guard" title="Hold to Guard (-70% DMG) · Tap right before impact for PERFECT PARRY [F]">
+      <span class="skill-key">HOLD F</span><span class="skill-name">🛡️ Guard</span>
+    </button>
+    <button class="skill-btn" id="sk-evade" title="Evasive Roll / Vault / Phase-Blink with 0.34s i-Frames (cancels cast!) [Z / Alt]">
+      <span class="skill-key">Z</span><span class="skill-name" id="sk-evade-name">💨 Roll</span>
+    </button>
+    <span class="skill-sep"></span>
+    <button class="skill-btn magic" id="sk-m0" title="Chain Lightning — chains across water canal! [4]">
+      <span class="skill-key">[4]</span><span class="skill-name">⚡ Bolt</span>
+    </button>
+    <button class="skill-btn magic" id="sk-m1" title="Fire Meteor — melts rock & forges Obsidian Bridge! [5]">
+      <span class="skill-key">[5]</span><span class="skill-name">🔥 Meteor</span>
+    </button>
+    <button class="skill-btn magic" id="sk-m2" title="Frost Nova — freezes water into Ice Bridge & chills foes! [6]">
+      <span class="skill-key">[6]</span><span class="skill-name">❄️ Frost</span>
+    </button>
+    <button class="skill-btn heal" id="sk-m3" title="Aegis Heal — restores +HP & grants Shield (+6 DEF) to nearby allies! [7]">
+      <span class="skill-key">[7]</span><span class="skill-name">✨ Heal</span>
+    </button>
+  </div>
 </body>
 </html>
