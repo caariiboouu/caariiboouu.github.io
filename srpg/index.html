@@ -158,19 +158,31 @@
     }
     #time-badge.flowing { background: rgba(24, 128, 86, 0.78); border-color: #6df2b0; color: #eafff4; }
     #time-badge.casting { background: rgba(168, 92, 22, 0.88); border-color: #ffc857; color: #fff6d6; }
+    #time-badge.enemy { background: rgba(156, 26, 46, 0.88); border-color: #ff6b81; color: #fff0f2; }
+    #time-badge.tired { background: rgba(128, 72, 16, 0.88); border-color: #ffb703; color: #fff5d6; }
     .clock-bar-wrap {
-      display: flex; flex-direction: column; gap: 2px; min-width: 132px;
+      display: flex; flex-direction: column; gap: 2px; min-width: 172px;
     }
     .clock-bar-label {
-      display: flex; justify-content: space-between;
+      display: flex; justify-content: space-between; gap: 10px; white-space: nowrap;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; color: #cfe2ff;
     }
     .clock-bar-track {
-      width: 138px; height: 7px; border-radius: 4px; background: rgba(255,255,255,0.12); overflow: hidden;
+      width: 100%; height: 7px; border-radius: 4px; background: rgba(255,255,255,0.12); overflow: hidden;
     }
     #turn-bar-fill {
       height: 100%; width: 100%; border-radius: 4px;
       background: linear-gradient(90deg, #43c6ff, #8ff2c6); transition: width 60ms linear;
+    }
+    #turn-bar-fill.enemy {
+      background: linear-gradient(90deg, #ff4d6d, #ff9e64);
+    }
+    #btn-fast-fwd {
+      display: none; background: rgba(146, 36, 54, 0.9); border-color: #ff8fa3; color: #fff0f3;
+      font-weight: 700; padding: 4px 9px; font-size: 11px;
+    }
+    #btn-fast-fwd.active {
+      background: rgba(208, 72, 24, 0.95); border-color: #ffd166; color: #fff9e6;
     }
     #move-badge {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -204,31 +216,42 @@
     }
     #btn-rewind-sand:disabled { opacity: 0.38; cursor: not-allowed; }
 
-    /* Bottom-left 6-Hero Party Switcher (GPU mode) */
+    /* Bottom-left 3-Hero Party Switcher with Personal Turn Stamina & CPU AI Tag */
     #party-bar {
       position: fixed; left: 12px; bottom: 14px; z-index: 12;
-      display: none; gap: 5px; flex-wrap: wrap; max-width: calc(100vw - 160px);
+      display: none; gap: 7px; flex-wrap: wrap; max-width: calc(100vw - 160px);
     }
     .hero-card {
-      background: rgba(12, 18, 30, 0.84); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
-      border: 1px solid rgba(100, 142, 202, 0.42); border-radius: 9px;
-      padding: 5px 8px; min-width: 84px; cursor: pointer; text-align: left;
-      display: flex; flex-direction: column; gap: 2px; transition: border-color 140ms ease, transform 90ms ease;
+      background: rgba(12, 18, 30, 0.86); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      border: 1px solid rgba(100, 142, 202, 0.45); border-radius: 10px;
+      padding: 6px 10px; min-width: 126px; cursor: pointer; text-align: left;
+      display: flex; flex-direction: column; gap: 3px; transition: border-color 140ms ease, transform 90ms ease;
     }
     .hero-card:hover { border-color: #8fd2ff; }
     .hero-card.active {
-      background: rgba(34, 62, 108, 0.92); border-color: #ffd166;
-      box-shadow: 0 0 12px rgba(255, 209, 102, 0.38); transform: translateY(-2px);
+      background: rgba(30, 58, 104, 0.94); border-color: #ffd166;
+      box-shadow: 0 0 14px rgba(255, 209, 102, 0.42); transform: translateY(-2px);
     }
+    .hero-card.tired { border-color: rgba(245, 158, 11, 0.55); opacity: 0.80; }
     .hero-card.dead { opacity: 0.35; filter: grayscale(0.9); cursor: not-allowed; }
-    .hero-top { display: flex; justify-content: space-between; align-items: center; gap: 4px; font-size: 11px; font-weight: 700; color: #f2f7ff; }
+    .hero-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; color: #f2f7ff; }
     .hero-key { font-family: ui-monospace, Menlo, monospace; font-size: 9.5px; color: #ffd166; }
-    .hero-sub { font-size: 9.5px; color: #9ec0f5; display: flex; justify-content: space-between; gap: 4px; }
-    .hero-hp-track { width: 100%; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.14); overflow: hidden; margin-top: 2px; }
+    .hero-tag {
+      font-family: ui-monospace, Menlo, monospace; font-size: 9px; font-weight: 700;
+      padding: 1px 5px; border-radius: 4px; background: rgba(48, 86, 142, 0.65); color: #cde6ff;
+    }
+    .hero-tag.you { background: rgba(202, 138, 4, 0.88); color: #fffbeb; }
+    .hero-tag.cpu { background: rgba(30, 96, 128, 0.72); color: #baf2ff; }
+    .hero-tag.tired { background: rgba(124, 45, 18, 0.85); color: #fed7aa; }
+    .hero-sub { font-size: 9.5px; color: #9ec0f5; display: flex; justify-content: space-between; gap: 6px; }
+    .hero-hp-track { width: 100%; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.14); overflow: hidden; margin-top: 1px; }
     .hero-hp-fill { height: 100%; background: linear-gradient(90deg, #38d399, #7ae582); }
+    .hero-tstam-row { display: flex; justify-content: space-between; font-family: ui-monospace, Menlo, monospace; font-size: 9px; color: #8ce7ff; margin-top: 1px; }
+    .hero-tstam-track { width: 100%; height: 5px; border-radius: 3px; background: rgba(255,255,255,0.12); overflow: hidden; }
+    .hero-tstam-fill { height: 100%; background: linear-gradient(90deg, #22d3ee, #60a5fa); transition: width 60ms linear; }
     .hero-cast-fill { height: 2px; background: #ffb703; margin-top: 1px; width: 0%; }
   </style>
-  <script type="module" crossorigin src="./assets/main-JzwDGOqT.js"></script>
+  <script type="module" crossorigin src="./assets/main-kIU_b3tH.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/shaders-O_fiRQwh.js">
 </head>
 <body>
@@ -259,7 +282,7 @@
         <button id="btn-gpu-fx" style="display:none">FX: Seismic Shockwave</button>
         <button id="btn-gpu-tod" style="display:none">Time: Day</button>
         <button id="btn-gpu-weather" style="display:none">Weather: OFF</button>
-        <button id="btn-gpu-map" style="display:none">Map: Grand Citadel</button>
+        <button id="btn-gpu-map" style="display:none">Map: Skybridge Bastion</button>
         <button id="btn-gpu-tactics" style="display:none">Tactics: OFF</button>
         <button id="btn-gpu-elem" style="display:none">Element: Lightning</button>
         <button id="btn-gpu-turn" style="display:none">End Turn [Enter]</button>
@@ -302,19 +325,20 @@
 
   <div id="action-clock">
     <span id="time-badge">⏸ TIME FROZEN</span>
-    <span id="move-badge">IDLE · Y34</span>
+    <span id="move-badge">IDLE · Y26</span>
     <div class="clock-bar-wrap">
-      <div class="clock-bar-label"><span id="round-label">R1</span><span id="turn-time-text">12.0s / 12.0s</span></div>
+      <div class="clock-bar-label"><span id="round-label">PLAYER R1 · 3v3</span><span id="turn-time-text">20.0s / 20s</span></div>
       <div class="clock-bar-track"><div id="turn-bar-fill"></div></div>
     </div>
-    <div class="clock-bar-wrap" style="min-width:96px">
-      <div class="clock-bar-label"><span>STAMINA</span><span id="stam-text">100%</span></div>
-      <div class="clock-bar-track" style="width:96px"><div id="stam-bar-fill"></div></div>
+    <div class="clock-bar-wrap" style="min-width:136px">
+      <div class="clock-bar-label"><span>HERO CAP</span><span id="stam-text">9.0s / 9.0s</span></div>
+      <div class="clock-bar-track"><div id="stam-bar-fill"></div></div>
     </div>
     <div id="cast-bar-wrap" class="clock-bar-wrap">
       <div class="clock-bar-label"><span id="cast-label">CHANNELING</span><span id="cast-time-text">2.2s</span></div>
       <div class="clock-bar-track"><div id="cast-bar-fill"></div></div>
     </div>
+    <button id="btn-fast-fwd" title="Toggle 4× speed during 20s Enemy Turn">⏩ 4× Speed</button>
     <div id="sands-wrap" title="Sands of Time Rewind — snap battlefield back to last hero switch or turn start [R/U]">
       <span class="sand-pip" id="sand-0"></span>
       <span class="sand-pip" id="sand-1"></span>
