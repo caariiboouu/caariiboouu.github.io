@@ -140,8 +140,81 @@
       position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
       background: #141c2e; z-index: 20; font-size: 15px; padding: 20px; text-align: center;
     }
+
+    /* Action-Time Clock + Sands-of-Time Rewind Bar (top-center, GPU mode) */
+    #action-clock {
+      position: fixed; top: 54px; left: 50%; transform: translateX(-50%); z-index: 12;
+      display: none; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center;
+      background: rgba(10, 16, 28, 0.86); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(110, 165, 235, 0.45); border-radius: 12px;
+      padding: 6px 12px; box-shadow: 0 6px 22px rgba(0, 0, 0, 0.4);
+      max-width: calc(100vw - 24px);
+    }
+    #time-badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em;
+      padding: 3px 9px; border-radius: 7px; white-space: nowrap;
+      background: rgba(34, 96, 138, 0.65); border: 1px solid #72d6ff; color: #dff7ff;
+    }
+    #time-badge.flowing { background: rgba(24, 128, 86, 0.78); border-color: #6df2b0; color: #eafff4; }
+    #time-badge.casting { background: rgba(168, 92, 22, 0.88); border-color: #ffc857; color: #fff6d6; }
+    .clock-bar-wrap {
+      display: flex; flex-direction: column; gap: 2px; min-width: 132px;
+    }
+    .clock-bar-label {
+      display: flex; justify-content: space-between;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; color: #cfe2ff;
+    }
+    .clock-bar-track {
+      width: 138px; height: 7px; border-radius: 4px; background: rgba(255,255,255,0.12); overflow: hidden;
+    }
+    #turn-bar-fill {
+      height: 100%; width: 100%; border-radius: 4px;
+      background: linear-gradient(90deg, #43c6ff, #8ff2c6); transition: width 60ms linear;
+    }
+    #cast-bar-wrap { display: none; flex-direction: column; gap: 2px; min-width: 110px; }
+    #cast-bar-fill {
+      height: 100%; width: 0%; border-radius: 4px;
+      background: linear-gradient(90deg, #ffb703, #ff5d2a);
+    }
+    #sands-wrap { display: flex; align-items: center; gap: 6px; }
+    .sand-pip {
+      width: 11px; height: 14px; border-radius: 3px;
+      border: 1px solid rgba(255, 206, 92, 0.85); background: linear-gradient(180deg, #ffe27a, #d98c1c);
+      box-shadow: 0 0 8px rgba(255, 198, 72, 0.55); transition: opacity 180ms ease, transform 180ms ease;
+    }
+    .sand-pip.spent { opacity: 0.2; background: rgba(80, 70, 50, 0.35); box-shadow: none; transform: scale(0.88); }
+    #btn-rewind-sand {
+      background: rgba(138, 92, 18, 0.88); border-color: #ffd166; color: #fff6d9; font-weight: 600;
+      padding: 4px 9px; font-size: 11px;
+    }
+    #btn-rewind-sand:disabled { opacity: 0.38; cursor: not-allowed; }
+
+    /* Bottom-left 6-Hero Party Switcher (GPU mode) */
+    #party-bar {
+      position: fixed; left: 12px; bottom: 14px; z-index: 12;
+      display: none; gap: 5px; flex-wrap: wrap; max-width: calc(100vw - 160px);
+    }
+    .hero-card {
+      background: rgba(12, 18, 30, 0.84); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      border: 1px solid rgba(100, 142, 202, 0.42); border-radius: 9px;
+      padding: 5px 8px; min-width: 84px; cursor: pointer; text-align: left;
+      display: flex; flex-direction: column; gap: 2px; transition: border-color 140ms ease, transform 90ms ease;
+    }
+    .hero-card:hover { border-color: #8fd2ff; }
+    .hero-card.active {
+      background: rgba(34, 62, 108, 0.92); border-color: #ffd166;
+      box-shadow: 0 0 12px rgba(255, 209, 102, 0.38); transform: translateY(-2px);
+    }
+    .hero-card.dead { opacity: 0.35; filter: grayscale(0.9); cursor: not-allowed; }
+    .hero-top { display: flex; justify-content: space-between; align-items: center; gap: 4px; font-size: 11px; font-weight: 700; color: #f2f7ff; }
+    .hero-key { font-family: ui-monospace, Menlo, monospace; font-size: 9.5px; color: #ffd166; }
+    .hero-sub { font-size: 9.5px; color: #9ec0f5; display: flex; justify-content: space-between; gap: 4px; }
+    .hero-hp-track { width: 100%; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.14); overflow: hidden; margin-top: 2px; }
+    .hero-hp-fill { height: 100%; background: linear-gradient(90deg, #38d399, #7ae582); }
+    .hero-cast-fill { height: 2px; background: #ffb703; margin-top: 1px; width: 0%; }
   </style>
-  <script type="module" crossorigin src="./assets/main-RXNx7jsF.js"></script>
+  <script type="module" crossorigin src="./assets/main-962qNHvy.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/shaders-O_fiRQwh.js">
 </head>
 <body>
@@ -212,5 +285,24 @@
   </div>
 
   <div id="inspect-banner">3D Inspect (Frozen) — Drag to orbit, release to return</div>
+
+  <div id="action-clock">
+    <span id="time-badge">⏸ TIME FROZEN</span>
+    <div class="clock-bar-wrap">
+      <div class="clock-bar-label"><span id="round-label">R1</span><span id="turn-time-text">12.0s / 12.0s</span></div>
+      <div class="clock-bar-track"><div id="turn-bar-fill"></div></div>
+    </div>
+    <div id="cast-bar-wrap" class="clock-bar-wrap">
+      <div class="clock-bar-label"><span id="cast-label">CHANNELING</span><span id="cast-time-text">2.2s</span></div>
+      <div class="clock-bar-track"><div id="cast-bar-fill"></div></div>
+    </div>
+    <div id="sands-wrap" title="Sands of Time Rewind — snap battlefield back to last hero switch or turn start [R/U]">
+      <span class="sand-pip" id="sand-0"></span>
+      <span class="sand-pip" id="sand-1"></span>
+      <span class="sand-pip" id="sand-2"></span>
+      <button id="btn-rewind-sand">⏳ Rewind [U]</button>
+    </div>
+  </div>
+  <div id="party-bar"></div>
 </body>
 </html>
