@@ -231,12 +231,12 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 
   if (fx_mode == 4) {
     let n_xz = world_xz / scale_r;
-    let d0 = length(n_xz - vec2<f32>(158.0, 158.0));
-    let d1 = length(n_xz - vec2<f32>(354.0, 158.0));
-    let d2 = length(n_xz - vec2<f32>(158.0, 354.0));
-    let d3 = length(n_xz - vec2<f32>(354.0, 354.0));
+    let d0 = length(n_xz - vec2<f32>(212.0, 312.0));
+    let d1 = length(n_xz - vec2<f32>(300.0, 200.0));
+    let d2 = length(n_xz - vec2<f32>(96.0, 256.0));
+    let d3 = length(n_xz - vec2<f32>(416.0, 256.0));
     let dv = min(min(d0, d1), min(d2, d3));
-    if (dv < 16.0) { new_l = min(10.0, new_l + (1.0 - dv / 16.0) * 7.5 * dt_sub); }
+    if (dv < 18.0) { new_l = min(12.0, new_l + (1.0 - dv / 18.0) * 16.0 * dt_sub); }
   }
 
   let bed_here = read_bed(cx, cz);
@@ -742,10 +742,10 @@ fn main(
           if (is_ring_glow) { mat = 32u; col_fx = col_fx + 1u; }
         } else if (y < water_level) {
           if (has_live_lava && y < lava_top) {
-            if (lava_d < 0.85 && y == lava_top - 1 && crack_noise < 0.32) {
+            if (lava_d < 0.75 && y == lava_top - 1 && crack_noise < 0.28) {
               mat = 2u;
             } else {
-              mat = select(34u, 33u, lava_d > 1.4 && crack_noise > 0.58 && y == lava_top - 1);
+              mat = select(34u, 33u, lava_d > 2.4 && crack_noise > 0.78 && y == lava_top - 1);
               col_fx = col_fx + 1u;
             }
           } else if (is_electrified_tile && y == water_top - 1) {
@@ -758,7 +758,7 @@ fn main(
           } else {
             mat = select(11u, 12u, y == water_top - 1 && (water_d < 1.65 || fine > 0.86));
           }
-        } else if (is_quench_zone && y < water_level + 4 && value_noise(xz * 0.35 + vec2<f32>(t * 3.0, -t * 4.5)) > 0.45) {
+        } else if (is_quench_zone && y < water_level + 2 && value_noise(xz * 0.35 + vec2<f32>(t * 3.0, -t * 4.5)) > 0.74) {
           mat = 12u;
         } else if (is_burning_tile && y < terrain_top + 3 && crack_noise > 0.56) {
           mat = select(33u, 34u, y == terrain_top);
@@ -1846,8 +1846,16 @@ fn main(
     let emissive = pal_entry.w;
 
     if (emissive > 0.9) {
-      hdr_color = albedo * (emissive * 2.15);
-      bloom_mask = 0.90;
+      if (hit.mat == 34u) {
+        hdr_color = vec3<f32>(2.35, 0.28, 0.018) * (0.85 + speck * 0.30);
+        bloom_mask = 0.58;
+      } else if (hit.mat == 33u) {
+        hdr_color = vec3<f32>(2.55, 0.78, 0.04) * (0.88 + speck * 0.24);
+        bloom_mask = 0.65;
+      } else {
+        hdr_color = albedo * (emissive * 2.15);
+        bloom_mask = 0.90;
+      }
     } else {
       let n = vec3<f32>(hit.normal);
       let wp = vec3<f32>(hit.cell) + vec3<f32>(0.5);
@@ -1994,8 +2002,8 @@ fn main(
     let age = max(0.0, t - cr.w);
     if (age < 3.5 && cr.z > 0.5) {
       let fade = exp(-age * 1.15);
-      let bcol = select(vec3<f32>(1.35, 0.52, 0.14), vec3<f32>(0.22, 0.95, 1.25), (ci & 1) == 0);
-      let b = eval_volumetric_beam(ro, rd, hit.t, cr.xy, cr.z * 0.45, 10.0, wy_f, bcol, fade * 1.35);
+      let bcol = select(vec3<f32>(1.25, 0.36, 0.06), vec3<f32>(0.22, 0.88, 1.15), (ci & 1) == 0);
+      let b = eval_volumetric_beam(ro, rd, hit.t, cr.xy, cr.z * 0.42, 10.0, wy_f, bcol, fade * 0.85);
       hdr_color = hdr_color + b;
       bloom_mask = max(bloom_mask, length(b) * 0.5);
     }
