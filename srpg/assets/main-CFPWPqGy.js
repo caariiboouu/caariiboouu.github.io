@@ -540,9 +540,9 @@ fn main(
     }
     heave = sin(dist_c * (0.08 / scale_r) - t * 9.0) * 1.8 * spell_amp;
   } else if (fx_mode == 4) {
-    let tide = sin(t * 0.9) * 0.5 + 0.5;
-    heave = sin(xz.x * 0.04 + t * 3.0) * cos(xz.y * 0.04 - t * 2.6) * 2.2 * spell_amp;
-    ring_band = tide * 0.45;
+    // Magma Flood: land stays rock-solid; only live flowing lava ripples & melts!
+    heave = 0.0;
+    ring_band = 0.0;
   }
 
   let fl = sample_fluid(x, z, wx_f, wz_f);
@@ -600,7 +600,8 @@ fn main(
   }
   var lava_top = terrain_top;
   if (lava_d > 0.25) {
-    lava_top = clamp(terrain_top + i32(round(lava_d)), terrain_top, wy_i - 10);
+    let lava_ripple = sin(xz.x * 0.14 + t * 2.2) * cos(xz.y * 0.14 - t * 1.9) * min(0.85, lava_d * 0.25);
+    lava_top = clamp(terrain_top + i32(round(lava_d + lava_ripple)), terrain_top, wy_i - 10);
   }
   let water_level = max(water_top, lava_top);
   let has_live_lava = (lava_top > terrain_top) && (lava_d >= water_d * 0.65);
@@ -1939,8 +1940,16 @@ fn main(
           let flash = 0.55 + 0.45 * sin(u.fx_params.x * 26.0);
           bounce_gi = bounce_gi + vec3<f32>(0.32, 0.22, 1.15) * (0.22 * flash * (1.0 - abs(n.y) * 0.35));
         } else if (fx_mode == 4) {
-          let low = exp(-max(0.0, wp.y - 26.0) * 0.06);
-          bounce_gi = bounce_gi + vec3<f32>(1.35, 0.36, 0.06) * (low * 0.85 * (0.45 + 0.55 * max(-n.y, 0.35)));
+          let wpxz = vec2<f32>(f32(hit.cell.x), f32(hit.cell.z)) / scale_r;
+          let dv0 = length(wpxz - vec2<f32>(212.0, 312.0));
+          let dv1 = length(wpxz - vec2<f32>(300.0, 200.0));
+          let dv2 = length(wpxz - vec2<f32>(96.0, 256.0));
+          let dv3 = length(wpxz - vec2<f32>(416.0, 256.0));
+          let dv = min(min(dv0, dv1), min(dv2, dv3));
+          if (dv < 68.0) {
+            let att = (1.0 - dv / 68.0);
+            bounce_gi = bounce_gi + vec3<f32>(1.25, 0.30, 0.04) * (att * att * 0.85 * (0.45 + 0.55 * max(-n.y, 0.35)));
+          }
         } else {
           let d_ring = abs(length(vec2<f32>(f32(hit.cell.x), f32(hit.cell.z)) - u.spell_origin.xz) - u.fx_params.y);
           let g = exp(-(d_ring * d_ring) / (420.0 * scale_r)) * u.fx_params.z;
