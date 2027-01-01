@@ -250,6 +250,22 @@
     .hero-tstam-track { width: 100%; height: 5px; border-radius: 3px; background: rgba(255,255,255,0.12); overflow: hidden; }
     .hero-tstam-fill { height: 100%; background: linear-gradient(90deg, #22d3ee, #60a5fa); transition: width 60ms linear; }
     .hero-cast-fill { height: 2px; background: #ffb703; margin-top: 1px; width: 0%; }
+    .hero-squad-row {
+      display: flex; justify-content: space-between; align-items: center; gap: 4px; margin-top: 2px;
+      font-size: 9px; font-weight: 700; color: #bfe0ff;
+    }
+    .hero-squad-badge { font-family: ui-monospace, Menlo, monospace; font-size: 8.5px; color: #fde68a; }
+    .hero-squad-badge.solo { color: #e9d5ff; }
+    .strat-pill {
+      font-family: ui-monospace, Menlo, monospace; font-size: 8.5px; font-weight: 700;
+      padding: 1px 5px; border-radius: 4px; cursor: pointer; border: 1px solid rgba(255,255,255,0.22);
+      background: rgba(34, 52, 82, 0.92); color: #eef5ff; transition: transform 80ms ease, filter 120ms ease;
+    }
+    .strat-pill:hover { filter: brightness(1.18); transform: scale(1.04); }
+    .strat-pill.strat-assault { background: rgba(146, 36, 44, 0.88); border-color: #fca5a5; color: #fff1f2; }
+    .strat-pill.strat-defend  { background: rgba(28, 78, 138, 0.90); border-color: #7dd3fc; color: #f0f9ff; }
+    .strat-pill.strat-flank   { background: rgba(138, 86, 18, 0.90); border-color: #fcd34d; color: #fffbeb; }
+    .strat-pill.strat-support { background: rgba(18, 108, 66, 0.90); border-color: #6ee7b7; color: #ecfdf5; }
 
     /* Combat Feedback Toast (Parry / Guard / Evade / Heal / Volley) */
     #combat-toast {
@@ -299,8 +315,51 @@
     .skill-sep { width: 1px; background: rgba(120, 160, 220, 0.30); margin: 2px 2px; }
     #move-badge.guard { background: rgba(168, 118, 16, 0.92); border-color: #ffe066; color: #fffbeb; }
     #move-badge.evade { background: rgba(14, 124, 154, 0.92); border-color: #67e8f9; color: #ecfeff; }
+
+    /* End-of-Turn / Between-Rounds Commander Strategy Briefing Overlay */
+    #strategy-briefing {
+      position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      z-index: 18; display: none; flex-direction: column; gap: 10px;
+      width: min(640px, calc(100vw - 28px));
+      background: rgba(10, 16, 30, 0.93); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      border: 1.5px solid rgba(132, 186, 255, 0.65); border-radius: 16px;
+      padding: 16px 18px; box-shadow: 0 14px 44px rgba(0, 0, 0, 0.65);
+    }
+    #strategy-briefing.visible { display: flex; }
+    .brief-hdr { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    #brief-title { font-size: 15px; font-weight: 800; color: #ffe082; letter-spacing: 0.03em; }
+    #brief-sub { font-size: 11.5px; color: #b8d3f8; }
+    #brief-rows { display: flex; flex-direction: column; gap: 8px; }
+    .brief-row {
+      display: flex; flex-direction: column; gap: 5px;
+      background: rgba(20, 32, 56, 0.85); border: 1px solid rgba(110, 154, 218, 0.40);
+      border-radius: 10px; padding: 8px 11px;
+    }
+    .brief-row.dead { opacity: 0.42; filter: grayscale(0.9); }
+    .brief-row-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; }
+    .brief-meta { font-family: ui-monospace, Menlo, monospace; font-size: 10.5px; color: #9ec5f8; }
+    .brief-btns { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+    .brief-sbtn {
+      padding: 5px 6px; font-size: 11px; font-weight: 700; border-radius: 7px;
+      background: rgba(28, 44, 72, 0.9); border: 1px solid rgba(110, 152, 214, 0.45); color: #dceaff;
+    }
+    .brief-sbtn.selected {
+      background: rgba(42, 92, 168, 0.95); border-color: #ffd166; color: #ffffff;
+      box-shadow: 0 0 12px rgba(255, 209, 102, 0.45);
+    }
+    .brief-desc { font-size: 10.5px; color: #9cc2f5; }
+    .brief-foot { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 2px; }
+    #btn-brief-confirm {
+      background: linear-gradient(135deg, #1d74c9, #25a5b8); border: 1.5px solid #9beeff;
+      color: #ffffff; font-size: 13px; font-weight: 800; padding: 8px 18px; border-radius: 9px;
+      box-shadow: 0 4px 16px rgba(34, 180, 224, 0.42);
+    }
+    #btn-brief-confirm.enemy-next {
+      background: linear-gradient(135deg, #b8293d, #d95b26); border-color: #ffb4a2;
+      box-shadow: 0 4px 16px rgba(217, 74, 56, 0.45);
+    }
   </style>
-  <script type="module" crossorigin src="./assets/main-DGpP-AfD.js"></script>
+  <script type="module" crossorigin src="./assets/main-KWtytbI-.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/shaders-O_fiRQwh.js">
 </head>
 <body>
@@ -396,6 +455,16 @@
     </div>
   </div>
   <div id="combat-toast"></div>
+  <div id="strategy-briefing">
+    <div class="brief-hdr">
+      <div id="brief-title">📋 COMMANDER STRATEGY BRIEFING</div>
+      <div id="brief-sub">All units recentered to square map spaces · Assign orders for the next turn</div>
+    </div>
+    <div id="brief-rows"></div>
+    <div class="brief-foot">
+      <button id="btn-brief-confirm">⚔️ Start Enemy Turn (20s) [Enter]</button>
+    </div>
+  </div>
   <div id="party-bar"></div>
   <div id="combat-bar">
     <button class="skill-btn" id="sk-primary" title="Primary Class Attack [Left-Click / J]">
