@@ -172,6 +172,20 @@
       height: 100%; width: 100%; border-radius: 4px;
       background: linear-gradient(90deg, #43c6ff, #8ff2c6); transition: width 60ms linear;
     }
+    #move-badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10.5px; font-weight: 700; padding: 3px 8px; border-radius: 6px;
+      background: rgba(28, 44, 72, 0.85); border: 1px solid rgba(130, 175, 240, 0.5); color: #dcecff;
+      white-space: nowrap;
+    }
+    #move-badge.fly { background: rgba(16, 108, 152, 0.85); border-color: #72e6ff; color: #e8fcff; }
+    #move-badge.sprint { background: rgba(154, 74, 14, 0.85); border-color: #ffb703; color: #fff5d6; }
+    #move-badge.climb { background: rgba(24, 118, 68, 0.85); border-color: #6df2a4; color: #eafff2; }
+    #move-badge.crawl { background: rgba(54, 62, 92, 0.9); border-color: #9ab4e8; color: #d8e5ff; }
+    #stam-bar-fill {
+      height: 100%; width: 100%; border-radius: 4px;
+      background: linear-gradient(90deg, #f59e0b, #fde047); transition: width 60ms linear;
+    }
     #cast-bar-wrap { display: none; flex-direction: column; gap: 2px; min-width: 110px; }
     #cast-bar-fill {
       height: 100%; width: 0%; border-radius: 4px;
@@ -214,7 +228,7 @@
     .hero-hp-fill { height: 100%; background: linear-gradient(90deg, #38d399, #7ae582); }
     .hero-cast-fill { height: 2px; background: #ffb703; margin-top: 1px; width: 0%; }
   </style>
-  <script type="module" crossorigin src="./assets/main-962qNHvy.js"></script>
+  <script type="module" crossorigin src="./assets/main-JzwDGOqT.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/shaders-O_fiRQwh.js">
 </head>
 <body>
@@ -288,9 +302,14 @@
 
   <div id="action-clock">
     <span id="time-badge">⏸ TIME FROZEN</span>
+    <span id="move-badge">IDLE · Y34</span>
     <div class="clock-bar-wrap">
       <div class="clock-bar-label"><span id="round-label">R1</span><span id="turn-time-text">12.0s / 12.0s</span></div>
       <div class="clock-bar-track"><div id="turn-bar-fill"></div></div>
+    </div>
+    <div class="clock-bar-wrap" style="min-width:96px">
+      <div class="clock-bar-label"><span>STAMINA</span><span id="stam-text">100%</span></div>
+      <div class="clock-bar-track" style="width:96px"><div id="stam-bar-fill"></div></div>
     </div>
     <div id="cast-bar-wrap" class="clock-bar-wrap">
       <div class="clock-bar-label"><span id="cast-label">CHANNELING</span><span id="cast-time-text">2.2s</span></div>
