@@ -883,14 +883,8 @@ fn write_voxel_atomic(wx: i32, wy: i32, wz: i32, mat: u32) {
   let shift = (ly & 3u) * 8u;
   let mask = 0xFFu << shift;
   let shifted = (mat & 0xFFu) << shift;
-
-  var old_val = atomicLoad(&voxels[word_idx]);
-  for (var tries = 0; tries < 16; tries = tries + 1) {
-    let new_val = (old_val & ~mask) | shifted;
-    let res = atomicCompareExchangeWeak(&voxels[word_idx], old_val, new_val);
-    if (res.exchanged) { break; }
-    old_val = res.old_value;
-  }
+  atomicAnd(&voxels[word_idx], mask ^ 0xFFFFFFFFu);
+  atomicOr(&voxels[word_idx], shifted);
   let oct_bit = 1u << ((lx >> 2u) | ((ly >> 2u) << 1u) | ((lz >> 2u) << 2u));
   if ((atomicLoad(&brick_occ[brick_id]) & oct_bit) == 0u) {
     atomicOr(&brick_occ[brick_id], oct_bit);
@@ -1086,14 +1080,8 @@ fn write_voxel_atomic(wx: i32, wy: i32, wz: i32, mat: u32) {
   let shift = (ly & 3u) * 8u;
   let mask = 0xFFu << shift;
   let shifted = (mat & 0xFFu) << shift;
-
-  var old_val = atomicLoad(&voxels[word_idx]);
-  for (var tries = 0; tries < 8; tries = tries + 1) {
-    let new_val = (old_val & ~mask) | shifted;
-    let res = atomicCompareExchangeWeak(&voxels[word_idx], old_val, new_val);
-    if (res.exchanged) { break; }
-    old_val = res.old_value;
-  }
+  atomicAnd(&voxels[word_idx], mask ^ 0xFFFFFFFFu);
+  atomicOr(&voxels[word_idx], shifted);
   let oct_bit = 1u << ((lx >> 2u) | ((ly >> 2u) << 1u) | ((lz >> 2u) << 2u));
   if ((atomicLoad(&brick_occ[brick_id]) & oct_bit) == 0u) {
     atomicOr(&brick_occ[brick_id], oct_bit);
@@ -1444,7 +1432,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
       vel.z = vel.z * fric;
 
       if (vel.y < 22.0 || state <= 0.15) {
-        let stack_off = select(0, i32(seed8 % 2u), fclass == FC_MASONRY);
+        let stack_off = select(0i, i32(seed8 % 2u), fclass == FC_MASONRY);
         let settle_mat = select(mat, 2u, fclass == FC_MAGMA);
         let settle_meta = select(pmeta, pack_meta(2u, FC_MASONRY, sz, seed8), fclass == FC_MAGMA);
         state = -1.0 - f32(stack_off);
@@ -2262,12 +2250,7 @@ struct VSOut {
 
 @vertex
 fn vs(@builtin(vertex_index) vi: u32) -> VSOut {
-  var p = array<vec2<f32>, 3>(
-    vec2<f32>(-1.0, -3.0),
-    vec2<f32>( 3.0,  1.0),
-    vec2<f32>(-1.0,  1.0)
-  );
-  let xy = p[vi];
+  let xy = vec2<f32>(select(-1.0f, 3.0f, vi == 1u), select(-3.0f, 1.0f, vi >= 1u));
   var out: VSOut;
   out.pos = vec4<f32>(xy, 0.0, 1.0);
   out.uv = vec2<f32>((xy.x + 1.0) * 0.5, (1.0 - xy.y) * 0.5);
