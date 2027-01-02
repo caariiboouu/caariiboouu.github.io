@@ -33,12 +33,12 @@
       display: none; flex-direction: column; gap: 6px;
     }
     #topbar {
-      display: flex; align-items: center; flex-wrap: wrap; gap: 4px;
+      display: flex; align-items: center; flex-wrap: wrap; gap: 3px;
       background: rgba(12, 18, 30, 0.80); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
       border: 1px solid rgba(110, 150, 210, 0.35); border-radius: 10px;
-      padding: 5px 8px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.32);
+      padding: 4px 7px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.32);
     }
-    #topbar button, #topbar a.nav-btn { padding: 4px 7px; font-size: 10.8px; }
+    #topbar button, #topbar a.nav-btn { padding: 3px 6px; font-size: 10.4px; }
     #pill-fps {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 12px; font-weight: 600; color: #9be7ff; padding-right: 4px;
@@ -477,8 +477,17 @@
     .tune-row input[type="range"] { width: 100%; accent-color: #38bdf8; cursor: pointer; height: 4px; }
     .tune-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 3px; }
     .tune-actions button { flex: 1 1 46%; font-size: 10.5px; padding: 5px 6px; }
+    .tune-tabs { display: flex; gap: 4px; margin-bottom: 2px; }
+    .tune-tabs button { flex: 1; font-size: 10.5px; padding: 4px 6px; font-weight: 700; }
+    .tune-section { display: none; flex-direction: column; gap: 6px; }
+    .tune-section.active { display: flex; }
+    .style-presets { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+    .style-presets button { font-size: 10px; padding: 4px 5px; font-weight: 700; }
+    #btn-copy-config {
+      background: linear-gradient(135deg, #1b65d6, #0ea5e9); border-color: #9beeff; color: #fff; font-weight: 800;
+    }
   </style>
-  <script type="module" crossorigin src="./assets/main-CkcreUgA.js"></script>
+  <script type="module" crossorigin src="./assets/main-KU7QXtYr.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/modulepreload-polyfill-B5Qt9EMX.js">
 </head>
 <body>
@@ -515,6 +524,7 @@
       <button id="btn-gpu-tod-top" style="display:none" title="Cycle Time-of-Day: Day / Dusk / Night / Dawn [N]">Time: Day</button>
       <button id="btn-gpu-tactics-top" style="display:none" title="Toggle Tactical SRPG Grid, BFS Reach, A* Path & AoE Ring [Tab]">Tactics: OFF</button>
       <button id="btn-gpu-sandbox-top" style="display:none" title="Enter 1-Knight Free-Roam Sandbox Lab with live movement & combat tuning sliders">🧪 Sandbox Lab</button>
+      <button id="btn-gpu-style-top" style="display:none" title="Open Micro-Voxel Character Visual Lab (density, outline, rim, specular, presets & Copy Config)">🎨 Char Style</button>
       <button id="btn-gpu-bench-top" style="display:none" title="Run GPU-fenced ceiling benchmark across all tiers">Ceiling Bench</button>
       <button id="btn-view-quick" title="Smooth glide view presets [R/F/G]">View: Arena</button>
       <button id="btn-crater-quick" class="warn" title="Carve destructible crater / Fire Shockwave [X]">Crater!</button>
@@ -624,20 +634,47 @@
     </div>
   </div>
   <div id="tuning-panel">
-    <div class="tune-hdr"><span>🧪 KNIGHT TUNING LAB</span><span style="font-size:10px;color:#9cc2f5">LIVE</span></div>
-    <div class="tune-row"><div class="tune-lbl"><span>Walk Speed</span><span id="tv-speed">74</span></div><input type="range" id="ts-speed" min="30" max="150" step="2" value="74" /></div>
-    <div class="tune-row"><div class="tune-lbl"><span>Sprint Mult</span><span id="tv-sprint">1.62×</span></div><input type="range" id="ts-sprint" min="1.10" max="2.40" step="0.04" value="1.62" /></div>
-    <div class="tune-row"><div class="tune-lbl"><span>Jump Force</span><span id="tv-jump">96</span></div><input type="range" id="ts-jump" min="60" max="160" step="2" value="96" /></div>
-    <div class="tune-row"><div class="tune-lbl"><span>Gravity</span><span id="tv-grav">245</span></div><input type="range" id="ts-grav" min="120" max="420" step="5" value="245" /></div>
-    <div class="tune-row"><div class="tune-lbl"><span>Snappiness (Accel)</span><span id="tv-accel">42</span></div><input type="range" id="ts-accel" min="8" max="60" step="2" value="42" /></div>
-    <div class="tune-row"><div class="tune-lbl"><span>Dash Speed</span><span id="tv-dash">235</span></div><input type="range" id="ts-dash" min="120" max="400" step="5" value="235" /></div>
-    <div class="tune-row"><div class="tune-lbl"><span>Climb Speed</span><span id="tv-climb">48</span></div><input type="range" id="ts-climb" min="20" max="100" step="2" value="48" /></div>
-    <div class="tune-row"><div class="tune-lbl"><span>Attack Wind-Up</span><span id="tv-windup">1.00×</span></div><input type="range" id="ts-windup" min="0.25" max="1.50" step="0.05" value="1.00" /></div>
-    <div class="tune-actions">
-      <button id="btn-tune-rt" class="active" title="Toggle Continuous Real-Time vs Stop=Freeze">⏱ Real-Time: ON</button>
-      <button id="btn-tune-dummy" title="Spawn/remove a sparring target dummy">🎯 Dummy: OFF</button>
-      <button id="btn-tune-reset">↺ Reset Defaults</button>
-      <button id="btn-tune-exit" class="warn">⚔️ Back to Battle</button>
+    <div class="tune-hdr"><span>🧪 TUNING &amp; MICRO-VOXEL LAB</span><span style="font-size:10px;color:#9cc2f5">LIVE</span></div>
+    <div class="tune-tabs">
+      <button id="tab-tune-visual" class="active">🎨 Micro-Voxel</button>
+      <button id="tab-tune-move">⚡ Movement</button>
+    </div>
+    <div id="sec-tune-visual" class="tune-section active">
+      <div class="style-presets">
+        <button id="vp-microvoxel" class="active">Micro-Voxel</button>
+        <button id="vp-inkcel">Ink + Cel</button>
+        <button id="vp-miniature">Miniature</button>
+        <button id="vp-retro">Retro Crisp</button>
+      </div>
+      <div class="tune-row"><div class="tune-lbl"><span>Micro-Voxel Density</span><span id="vv-density">92 vox</span></div><input type="range" id="vs-density" min="32" max="144" step="4" value="92" /></div>
+      <div class="tune-row"><div class="tune-lbl"><span>Hero Scale</span><span id="vv-scale">1.08×</span></div><input type="range" id="vs-scale" min="0.70" max="1.45" step="0.02" value="1.08" /></div>
+      <div class="tune-row"><div class="tune-lbl"><span>Bevel / Smoothness</span><span id="vv-smooth">0.26</span></div><input type="range" id="vs-smooth" min="0.00" max="1.00" step="0.02" value="0.26" /></div>
+      <div class="tune-row"><div class="tune-lbl"><span>Silhouette Outline</span><span id="vv-outline">0.68</span></div><input type="range" id="vs-outline" min="0.00" max="1.00" step="0.02" value="0.68" /></div>
+      <div class="tune-row"><div class="tune-lbl"><span>Rim Light</span><span id="vv-rim">0.75</span></div><input type="range" id="vs-rim" min="0.00" max="1.50" step="0.05" value="0.75" /></div>
+      <div class="tune-row"><div class="tune-lbl"><span>Metallic Specular</span><span id="vv-spec">0.90</span></div><input type="range" id="vs-spec" min="0.00" max="1.50" step="0.05" value="0.90" /></div>
+      <div class="tune-row"><div class="tune-lbl"><span>Cel Contrast</span><span id="vv-cel">0.25</span></div><input type="range" id="vs-cel" min="0.00" max="1.00" step="0.05" value="0.25" /></div>
+      <div class="tune-row"><div class="tune-lbl"><span>Contact Shadow</span><span id="vv-shadow">0.72</span></div><input type="range" id="vs-shadow" min="0.00" max="1.00" step="0.05" value="0.72" /></div>
+      <div class="tune-row"><div class="tune-lbl"><span>Slash Arc Glow</span><span id="vv-slash">1.05</span></div><input type="range" id="vs-slash" min="0.00" max="1.50" step="0.05" value="1.05" /></div>
+      <div class="tune-actions">
+        <button id="btn-vis-mode" class="active" title="A/B compare Decoupled Micro-Voxel vs Legacy World-Stamped Knight">✨ Micro-Voxel: ON</button>
+        <button id="btn-copy-config" title="Copy current Visual + Movement JSON config to clipboard">📋 Copy Config</button>
+      </div>
+    </div>
+    <div id="sec-tune-move" class="tune-section">
+      <div class="tune-row"><div class="tune-lbl"><span>Walk Speed</span><span id="tv-speed">74</span></div><input type="range" id="ts-speed" min="30" max="150" step="2" value="74" /></div>
+      <div class="tune-row"><div class="tune-lbl"><span>Sprint Mult</span><span id="tv-sprint">1.62×</span></div><input type="range" id="ts-sprint" min="1.10" max="2.40" step="0.04" value="1.62" /></div>
+      <div class="tune-row"><div class="tune-lbl"><span>Jump Force</span><span id="tv-jump">96</span></div><input type="range" id="ts-jump" min="60" max="160" step="2" value="96" /></div>
+      <div class="tune-row"><div class="tune-lbl"><span>Gravity</span><span id="tv-grav">245</span></div><input type="range" id="ts-grav" min="120" max="420" step="5" value="245" /></div>
+      <div class="tune-row"><div class="tune-lbl"><span>Snappiness (Accel)</span><span id="tv-accel">42</span></div><input type="range" id="ts-accel" min="8" max="60" step="2" value="42" /></div>
+      <div class="tune-row"><div class="tune-lbl"><span>Dash Speed</span><span id="tv-dash">235</span></div><input type="range" id="ts-dash" min="120" max="400" step="5" value="235" /></div>
+      <div class="tune-row"><div class="tune-lbl"><span>Climb Speed</span><span id="tv-climb">48</span></div><input type="range" id="ts-climb" min="20" max="100" step="2" value="48" /></div>
+      <div class="tune-row"><div class="tune-lbl"><span>Attack Wind-Up</span><span id="tv-windup">1.00×</span></div><input type="range" id="ts-windup" min="0.25" max="1.50" step="0.05" value="1.00" /></div>
+      <div class="tune-actions">
+        <button id="btn-tune-rt" class="active" title="Toggle Continuous Real-Time vs Bullet-Time">⏱ Real-Time: ON</button>
+        <button id="btn-tune-dummy" title="Spawn/remove a sparring target dummy">🎯 Dummy: OFF</button>
+        <button id="btn-tune-reset">↺ Reset Defaults</button>
+        <button id="btn-tune-exit" class="warn">⚔️ Back to Battle</button>
+      </div>
     </div>
   </div>
   <div id="party-bar"></div>
