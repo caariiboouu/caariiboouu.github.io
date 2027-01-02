@@ -139,7 +139,56 @@
 
     #loading {
       position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
-      background: #141c2e; z-index: 20; font-size: 15px; padding: 20px; text-align: center;
+      background: radial-gradient(circle at 50% 42%, #1a2744 0%, #0d1424 100%);
+      z-index: 30; padding: 20px; transition: opacity 220ms ease;
+    }
+    #loading.fade-out { opacity: 0; pointer-events: none; }
+    .load-card {
+      width: min(440px, calc(100vw - 32px));
+      background: rgba(12, 20, 36, 0.90); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      border: 1.5px solid rgba(110, 168, 245, 0.45); border-radius: 16px;
+      padding: 20px 22px; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .load-hdr { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+    .load-title { font-size: 15px; font-weight: 800; letter-spacing: 0.04em; color: #eef6ff; }
+    .load-elapsed {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px; color: #7ce8ff; font-weight: 700;
+    }
+    .load-steps { display: flex; gap: 6px; flex-wrap: wrap; }
+    .load-step {
+      flex: 1; text-align: center; padding: 4px 6px; border-radius: 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; font-weight: 700;
+      background: rgba(28, 42, 68, 0.72); border: 1px solid rgba(100, 138, 196, 0.30); color: #7f9cc4;
+      transition: all 160ms ease;
+    }
+    .load-step.active {
+      background: rgba(24, 96, 148, 0.85); border-color: #6ce8ff; color: #e8fcff;
+      box-shadow: 0 0 12px rgba(72, 202, 248, 0.35);
+    }
+    .load-step.done {
+      background: rgba(18, 98, 66, 0.82); border-color: #5eead4; color: #ecfdf5;
+    }
+    .load-bar-track {
+      width: 100%; height: 10px; border-radius: 999px; overflow: hidden;
+      background: rgba(255, 255, 255, 0.10); border: 1px solid rgba(120, 172, 240, 0.30);
+    }
+    #load-bar-fill {
+      height: 100%; width: 4%; border-radius: 999px;
+      background: linear-gradient(90deg, #22d3ee, #38bdf8, #ffd166);
+      box-shadow: 0 0 14px rgba(56, 189, 248, 0.65);
+      transition: width 120ms ease-out;
+    }
+    .load-meta {
+      display: flex; justify-content: space-between; align-items: baseline; gap: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px;
+    }
+    #load-label { color: #d6e7ff; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #load-pct { color: #ffd166; font-weight: 800; flex-shrink: 0; }
+    #load-detail {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10px; color: #8fb2df; min-height: 14px;
     }
 
     /* Action-Time Clock + Sands-of-Time Rewind Bar (top-center, GPU mode) */
@@ -417,11 +466,30 @@
     .tune-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 3px; }
     .tune-actions button { flex: 1 1 46%; font-size: 10.5px; padding: 5px 6px; }
   </style>
-  <script type="module" crossorigin src="./assets/main-WcK17spQ.js"></script>
-  <link rel="modulepreload" crossorigin href="./assets/shaders-O_fiRQwh.js">
+  <script type="module" crossorigin src="./assets/main-CpBF5zT2.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/modulepreload-polyfill-B5Qt9EMX.js">
 </head>
 <body>
-  <div id="loading">Loading exported 2.7M-voxel hero scene…</div>
+  <div id="loading">
+    <div class="load-card">
+      <div class="load-hdr">
+        <span class="load-title" id="load-title">⚔️ SRPG VOXEL ENGINE</span>
+        <span class="load-elapsed" id="load-elapsed">0.0s</span>
+      </div>
+      <div class="load-steps">
+        <span class="load-step active" id="lstep-0">1. Assets</span>
+        <span class="load-step" id="lstep-1">2. Shaders</span>
+        <span class="load-step" id="lstep-2">3. World</span>
+        <span class="load-step" id="lstep-3">4. Ready</span>
+      </div>
+      <div class="load-bar-track"><div id="load-bar-fill"></div></div>
+      <div class="load-meta">
+        <span id="load-label">Starting engine…</span>
+        <span id="load-pct">4%</span>
+      </div>
+      <div id="load-detail">Connecting GPU & Blood WASM runtime</div>
+    </div>
+  </div>
   <canvas id="gpu-canvas"></canvas>
   <div id="inspect-frame"></div>
 
