@@ -207,7 +207,19 @@
       background: rgba(34, 96, 138, 0.65); border: 1px solid #72d6ff; color: #dff7ff;
     }
     #time-badge.flowing { background: rgba(24, 128, 86, 0.78); border-color: #6df2b0; color: #eafff4; }
+    #time-badge.bullet {
+      background: rgba(28, 66, 152, 0.88); border-color: #6ce8ff; color: #e8fcff;
+      box-shadow: 0 0 12px rgba(72, 206, 255, 0.45);
+    }
     #time-badge.casting { background: rgba(168, 92, 22, 0.88); border-color: #ffc857; color: #fff6d6; }
+    #btn-bullet-time {
+      background: rgba(22, 42, 78, 0.88); border-color: rgba(108, 210, 255, 0.65); color: #cdefff;
+      font-weight: 800; padding: 4px 10px; font-size: 11px; letter-spacing: 0.03em;
+    }
+    #btn-bullet-time.active {
+      background: linear-gradient(135deg, #1b65d6, #0ea5e9); border-color: #a5f3fc; color: #ffffff;
+      box-shadow: 0 0 14px rgba(56, 189, 248, 0.7);
+    }
     #time-badge.enemy { background: rgba(156, 26, 46, 0.88); border-color: #ff6b81; color: #fff0f2; }
     #time-badge.tired { background: rgba(128, 72, 16, 0.88); border-color: #ffb703; color: #fff5d6; }
     .clock-bar-wrap {
@@ -466,7 +478,7 @@
     .tune-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 3px; }
     .tune-actions button { flex: 1 1 46%; font-size: 10.5px; padding: 5px 6px; }
   </style>
-  <script type="module" crossorigin src="./assets/main-CIpRqOen.js"></script>
+  <script type="module" crossorigin src="./assets/main-CkcreUgA.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/modulepreload-polyfill-B5Qt9EMX.js">
 </head>
 <body>
@@ -498,7 +510,7 @@
       <span id="pill-fps">60 FPS</span>
       <button id="pill-scene" class="active" title="Switch Courtyard Character Showcase / Mega-Map">Scene: Courtyard</button>
       <button id="pill-mode" title="Cycle render mode [M]">TRI-2D</button>
-      <button id="btn-gpu-tier-top" class="gpu-accent" style="display:none" title="Cycle GPU Compute voxel volume ceiling [T]">67M Vox</button>
+      <button id="btn-gpu-tier-top" class="gpu-accent" style="display:none" title="Cycle GPU Compute voxel volume ceiling [F8]">67M Vox</button>
       <button id="btn-gpu-fx-top" style="display:none" title="Cycle full-screen GPU compute FX preset [F]">FX: Shockwave</button>
       <button id="btn-gpu-tod-top" style="display:none" title="Cycle Time-of-Day: Day / Dusk / Night / Dawn [N]">Time: Day</button>
       <button id="btn-gpu-tactics-top" style="display:none" title="Toggle Tactical SRPG Grid, BFS Reach, A* Path & AoE Ring [Tab]">Tactics: OFF</button>
@@ -519,6 +531,7 @@
         <button id="btn-gpu-weather" style="display:none">Weather: OFF</button>
         <button id="btn-gpu-map" style="display:none">Map: Skybridge Bastion</button>
         <button id="btn-gpu-tactics" style="display:none">Tactics: OFF</button>
+        <button id="btn-gpu-shake" style="display:none">Cam Shake: ON</button>
         <button id="btn-gpu-elem" style="display:none">Element: Lightning</button>
         <button id="btn-gpu-turn" style="display:none">End Turn [Enter]</button>
         <button id="btn-gpu-clear-craters" style="display:none">Clear Craters (0)</button>
@@ -559,7 +572,8 @@
   <div id="inspect-banner">3D Inspect (Frozen) — Drag to orbit, release to return</div>
 
   <div id="action-clock">
-    <span id="time-badge">⏸ TIME FROZEN</span>
+    <span id="time-badge" class="flowing">▶ LIVE ROUND</span>
+    <button id="btn-bullet-time" title="Toggle Super-Slow Tactical Bullet-Time: world freezes when stopped, 0.24× slow-mo when moving/acting [T]">⏳ Bullet-Time [T]</button>
     <span id="move-badge">IDLE · Y26</span>
     <div class="clock-bar-wrap">
       <div class="clock-bar-label"><span id="round-label">PLAYER R1 · 3v3</span><span id="turn-time-text">20.0s / 20s</span></div>
