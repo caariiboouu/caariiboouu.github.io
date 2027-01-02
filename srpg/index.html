@@ -487,7 +487,7 @@
       background: linear-gradient(135deg, #1b65d6, #0ea5e9); border-color: #9beeff; color: #fff; font-weight: 800;
     }
   </style>
-  <script type="module" crossorigin src="./assets/main-KU7QXtYr.js"></script>
+  <script type="module" crossorigin src="./assets/main-DYy6TTPE.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/modulepreload-polyfill-B5Qt9EMX.js">
 </head>
 <body>
@@ -524,7 +524,7 @@
       <button id="btn-gpu-tod-top" style="display:none" title="Cycle Time-of-Day: Day / Dusk / Night / Dawn [N]">Time: Day</button>
       <button id="btn-gpu-tactics-top" style="display:none" title="Toggle Tactical SRPG Grid, BFS Reach, A* Path & AoE Ring [Tab]">Tactics: OFF</button>
       <button id="btn-gpu-sandbox-top" style="display:none" title="Enter 1-Knight Free-Roam Sandbox Lab with live movement & combat tuning sliders">🧪 Sandbox Lab</button>
-      <button id="btn-gpu-style-top" style="display:none" title="Open Micro-Voxel Character Visual Lab (density, outline, rim, specular, presets & Copy Config)">🎨 Char Style</button>
+      <button id="btn-gpu-style-top" style="display:none" title="Open Pure 6-Triangle Pseudovoxel Visual Lab (3-face contrast, triangle outlines, mosaic grid, presets & Copy Config)">🔺 Pseudovoxel</button>
       <button id="btn-gpu-bench-top" style="display:none" title="Run GPU-fenced ceiling benchmark across all tiers">Ceiling Bench</button>
       <button id="btn-view-quick" title="Smooth glide view presets [R/F/G]">View: Arena</button>
       <button id="btn-crater-quick" class="warn" title="Carve destructible crater / Fire Shockwave [X]">Crater!</button>
@@ -634,30 +634,30 @@
     </div>
   </div>
   <div id="tuning-panel">
-    <div class="tune-hdr"><span>🧪 TUNING &amp; MICRO-VOXEL LAB</span><span style="font-size:10px;color:#9cc2f5">LIVE</span></div>
+    <div class="tune-hdr"><span>🧪 PSEUDOVOXEL &amp; TUNING LAB</span><span style="font-size:10px;color:#9cc2f5">LIVE</span></div>
     <div class="tune-tabs">
-      <button id="tab-tune-visual" class="active">🎨 Micro-Voxel</button>
+      <button id="tab-tune-visual" class="active">🔺 Pseudovoxel</button>
       <button id="tab-tune-move">⚡ Movement</button>
     </div>
     <div id="sec-tune-visual" class="tune-section active">
       <div class="style-presets">
-        <button id="vp-microvoxel" class="active">Micro-Voxel</button>
-        <button id="vp-inkcel">Ink + Cel</button>
-        <button id="vp-miniature">Miniature</button>
-        <button id="vp-retro">Retro Crisp</button>
+        <button id="vp-crisp_mosaic" class="active">Crisp Mosaic</button>
+        <button id="vp-tactics_ink">Tactics Ink</button>
+        <button id="vp-tri_lattice">Tri Lattice</button>
+        <button id="vp-clean_flat">Clean Flat</button>
       </div>
-      <div class="tune-row"><div class="tune-lbl"><span>Micro-Voxel Density</span><span id="vv-density">92 vox</span></div><input type="range" id="vs-density" min="32" max="144" step="4" value="92" /></div>
-      <div class="tune-row"><div class="tune-lbl"><span>Hero Scale</span><span id="vv-scale">1.08×</span></div><input type="range" id="vs-scale" min="0.70" max="1.45" step="0.02" value="1.08" /></div>
-      <div class="tune-row"><div class="tune-lbl"><span>Bevel / Smoothness</span><span id="vv-smooth">0.26</span></div><input type="range" id="vs-smooth" min="0.00" max="1.00" step="0.02" value="0.26" /></div>
-      <div class="tune-row"><div class="tune-lbl"><span>Silhouette Outline</span><span id="vv-outline">0.68</span></div><input type="range" id="vs-outline" min="0.00" max="1.00" step="0.02" value="0.68" /></div>
-      <div class="tune-row"><div class="tune-lbl"><span>Rim Light</span><span id="vv-rim">0.75</span></div><input type="range" id="vs-rim" min="0.00" max="1.50" step="0.05" value="0.75" /></div>
-      <div class="tune-row"><div class="tune-lbl"><span>Metallic Specular</span><span id="vv-spec">0.90</span></div><input type="range" id="vs-spec" min="0.00" max="1.50" step="0.05" value="0.90" /></div>
-      <div class="tune-row"><div class="tune-lbl"><span>Cel Contrast</span><span id="vv-cel">0.25</span></div><input type="range" id="vs-cel" min="0.00" max="1.00" step="0.05" value="0.25" /></div>
-      <div class="tune-row"><div class="tune-lbl"><span>Contact Shadow</span><span id="vv-shadow">0.72</span></div><input type="range" id="vs-shadow" min="0.00" max="1.00" step="0.05" value="0.72" /></div>
-      <div class="tune-row"><div class="tune-lbl"><span>Slash Arc Glow</span><span id="vv-slash">1.05</span></div><input type="range" id="vs-slash" min="0.00" max="1.50" step="0.05" value="1.05" /></div>
+      <div class="tune-row"><div class="tune-lbl"><span>3-Face Iso Contrast</span><span id="vv-face">0.50</span></div><input type="range" id="vs-face" min="0.00" max="1.00" step="0.02" value="0.50" /></div>
+      <div class="tune-row"><div class="tune-lbl"><span>Tri-Edge Outline</span><span id="vv-outline">0.78</span></div><input type="range" id="vs-outline" min="0.00" max="1.00" step="0.02" value="0.78" /></div>
+      <div class="tune-row"><div class="tune-lbl"><span>6-Tri Mosaic Grid</span><span id="vv-trilines">0.14</span></div><input type="range" id="vs-trilines" min="0.00" max="1.00" step="0.02" value="0.14" /></div>
+      <div class="tune-row"><div class="tune-lbl"><span>Metallic Glint</span><span id="vv-glint">0.90</span></div><input type="range" id="vs-glint" min="0.00" max="1.50" step="0.05" value="0.90" /></div>
+      <div class="tune-row"><div class="tune-lbl"><span>Cel Steps</span><span id="vv-cel">0.24</span></div><input type="range" id="vs-cel" min="0.00" max="1.00" step="0.04" value="0.24" /></div>
+      <div class="tune-row"><div class="tune-lbl"><span>Contact Shadow</span><span id="vv-shadow">0.72</span></div><input type="range" id="vs-shadow" min="0.00" max="1.00" step="0.04" value="0.72" /></div>
+      <div class="tune-row"><div class="tune-lbl"><span>Palette Vibrance</span><span id="vv-vib">1.08×</span></div><input type="range" id="vs-vib" min="0.70" max="1.40" step="0.02" value="1.08" /></div>
+      <div class="tune-row"><div class="tune-lbl"><span>Voxel Slash Arc</span><span id="vv-slash">1.15</span></div><input type="range" id="vs-slash" min="0.00" max="1.50" step="0.05" value="1.15" /></div>
+      <div class="tune-row"><div class="tune-lbl"><span>Hero Grid Scale</span><span id="vv-scale">1:1 Native</span></div><input type="range" id="vs-scale" min="0" max="2" step="1" value="1" /></div>
       <div class="tune-actions">
-        <button id="btn-vis-mode" class="active" title="A/B compare Decoupled Micro-Voxel vs Legacy World-Stamped Knight">✨ Micro-Voxel: ON</button>
-        <button id="btn-copy-config" title="Copy current Visual + Movement JSON config to clipboard">📋 Copy Config</button>
+        <button id="btn-vis-mode" title="Toggle crisp 6-triangle lattice lines across the whole screen">🔺 Tri-Lines: OFF</button>
+        <button id="btn-copy-config" title="Copy current Pseudovoxel + Movement JSON config to clipboard">📋 Copy Config</button>
       </div>
     </div>
     <div id="sec-tune-move" class="tune-section">
